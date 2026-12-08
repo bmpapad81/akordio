@@ -1,0 +1,171 @@
+package io.github.bmpapad81.akordio
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.bmpapad81.akordio.analysis.Analyzer
+import io.github.bmpapad81.akordio.audio.AudioDecoder
+import io.github.bmpapad81.akordio.data.SavedSong
+import io.github.bmpapad81.akordio.data.SongItem
+import io.github.bmpapad81.akordio.data.SongStore
+import io.github.bmpapad81.akordio.data.YouTubeRepo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Analyzing(val item: SongItem) : Screen
+    data class Player(val song: SavedSong) : Screen
+}
+
+data class AnalysisState(
+    val title: String = "",
+    val artist: String = "",
+    /** 0 = reading the audio, 1 = rhythm, 2 = chords, 3 = key, 4 = done. */
+    val step: Int = 0,
+    val fraction: Float = 0f,
+    val bpm: Float? = null,
+    val error: String? = null,
+)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val store = SongStore(app)
+
+    var screen by mutableStateOf<Screen>(Screen.Home)
+        private set
+    var query by mutableStateOf("")
+    var results by mutableStateOf<List<SongItem>>(emptyList())
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    var searchError by mutableStateOf<String?>(null)
+        private set
+    var recent by mutableStateOf<List<SavedSong>>(emptyList())
+        private set
+
+    private val _analysis = MutableStateFlow(AnalysisState())
+    val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
+
+    private var job: Job? = null
+
+    init {
+        refreshRecent()
+    }
+
+    private fun refreshRecent() {
+        viewModelScope.launch {
+            recent = withContext(Dispatchers.IO) { store.recent() }
+        }
+    }
+
+    fun search() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        if (YouTubeRepo.isLink(q)) {
+            openLink(q)
+            return
+        }
+        searching = true
+        searchError = null
+        viewModelScope.launch {
+            try {
+                results = withContext(Dispatchers.IO) { YouTubeRepo.search(q) }
+                if (results.isEmpty()) searchError = "Δεν βρέθηκε κάτι. Δοκίμασε άλλες λέξεις."
+            } catch (e: Exception) {
+                searchError = "Η αναζήτηση απέτυχε: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    fun openLink(url: String) {
+        viewModelScope.launch {
+            val id = try {
+                withContext(Dispatchers.IO) { YouTubeRepo.init(); YouTubeRepo.idOf(url.trim()) }
+            } catch (e: Exception) {
+                searchError = "Αυτό δεν μοιάζει με link τραγουδιού του YouTube"
+                return@launch
+            }
+            open(SongItem(url.trim(), id, "", "", 0, null))
+        }
+    }
+
+    fun openSaved(song: SavedSong) {
+        screen = Screen.Player(song)
+    }
+
+    fun open(item: SongItem) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
+            if (saved != null) {
+                screen = Screen.Player(saved)
+            } else {
+                startAnalysis(item)
+            }
+        }
+    }
+
+    fun reanalyze(song: SavedSong) {
+        startAnalysis(SongItem(song.url, song.videoId, song.title, song.artist, song.durationSec, song.thumbnail))
+    }
+
+    private fun startAnalysis(item: SongItem) {
+        job?.cancel()
+        screen = Screen.Analyzing(item)
+        _analysis.value = AnalysisState(title = item.title, artist = item.artist)
+        job = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val audio = YouTubeRepo.audioFor(item.url)
+                _analysis.value = _analysis.value.copy(title = audio.item.title, artist = audio.item.artist)
+                val bytes = YouTubeRepo.readAudio(audio.audioUrl) { f ->
+                    _analysis.value = _analysis.value.copy(step = 0, fraction = f * 0.6f)
+                }
+                val samples = AudioDecoder.decodeToMono(bytes, Analyzer.SAMPLE_RATE) { f ->
+                    _analysis.value = _analysis.value.copy(step = 0, fraction = 0.6f + f * 0.4f)
+                }
+                val result = Analyzer().analyze(samples) { step, f ->
+                    _analysis.value = _analysis.value.copy(step = step, fraction = f)
+                }
+                val song = SavedSong(
+                    videoId = audio.item.videoId,
+                    url = audio.item.url,
+                    title = audio.item.title,
+                    artist = audio.item.artist,
+                    durationSec = audio.item.durationSec,
+                    thumbnail = audio.item.thumbnail ?: item.thumbnail,
+                    bpm = result.bpm,
+                    key = result.key,
+                    downbeat = result.downbeat,
+                    beats = result.beats.toList(),
+                    chords = result.chords,
+                    savedAt = System.currentTimeMillis(),
+                )
+                withContext(Dispatchers.IO) { store.save(song) }
+                _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm)
+                withContext(Dispatchers.Main) {
+                    screen = Screen.Player(song)
+                    refreshRecent()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _analysis.value = _analysis.value.copy(error = e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun back() {
+        job?.cancel()
+        screen = Screen.Home
+        refreshRecent()
+    }
+}
