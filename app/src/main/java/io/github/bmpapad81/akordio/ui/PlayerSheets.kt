@@ -350,7 +350,7 @@ fun QuickSettingsSheet(settings: Settings, onChange: ((Settings) -> Settings) ->
             SectionLabel("ΟΡΓΑΝΟ")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Instrument.entries.forEach { ins ->
-                    Chip(ins.label.replace("Μπουζούκι ", ""), settings.instrument == ins, small = true) { onChange { it.copy(instrument = ins) } }
+                    Chip(ins.short, settings.instrument == ins, small = true) { onChange { it.copy(instrument = ins) } }
                 }
             }
             Row(
