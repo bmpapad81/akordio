@@ -58,6 +58,10 @@ fun HomeScreen(vm: MainViewModel) {
             Text("Akordio", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.height(16.dp))
+        if (vm.update != null) {
+            UpdateBanner(vm)
+            Spacer(Modifier.height(12.dp))
+        }
         Text("Τι θέλεις να παίξεις σήμερα;", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Black, lineHeight = 31.sp)
         Spacer(Modifier.height(16.dp))
 

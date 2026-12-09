@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
+import io.github.bmpapad81.akordio.music.Instrument
 import io.github.bmpapad81.akordio.music.Music
 import java.io.File
 
@@ -16,10 +17,12 @@ import java.io.File
 data class PdfOptions(
     val lyrics: Boolean = true,
     val diagrams: Boolean = true,
-    /** Bars instead of the lyrics. */
+    /** Bars with one box per beat (after the lyrics when both are on). */
     val bars: Boolean = false,
     val paper: Paper = Paper.A4,
     val textSize: TextSize = TextSize.Normal,
+    val instrument: Instrument = Instrument.Guitar,
+    val leftHanded: Boolean = false,
 )
 
 /**
@@ -49,12 +52,13 @@ object ChordSheetPdf {
     fun fileName(song: SavedSong): String =
         song.title.replace(Regex("[^\\p{L}\\p{N} _-]"), "").trim().take(40).ifEmpty { "Akordio" } + ".pdf"
 
-    fun create(context: Context, song: SavedSong, transpose: Int, lyrics: Lyrics?, opt: PdfOptions): File {
-        val pages = layout(song, transpose, lyrics, opt)
+    /** [transpose] = how the song sounds; [capo] = capo fret, the shapes are drawn [capo] frets lower. */
+    fun create(context: Context, song: SavedSong, transpose: Int, capo: Int, lyrics: Lyrics?, opt: PdfOptions): File {
+        val pages = layout(song, transpose, capo, lyrics, opt)
         val doc = PdfDocument()
         val w = opt.paper.width; val h = opt.paper.height
         val footer = Paint().apply { color = LIGHT; textSize = 8f; isAntiAlias = true }
-        val usedLyrics = lyrics != null && opt.lyrics && !opt.bars
+        val usedLyrics = lyrics != null && opt.lyrics
         val left = "Akordio" + if (usedLyrics) " · Στίχοι: ${lyrics!!.source}" +
             (if (!lyrics.synced) " · θέσεις συγχορδιών κατά προσέγγιση" else "") else ""
         pages.forEachIndexed { i, ops ->
@@ -74,11 +78,11 @@ object ChordSheetPdf {
         return out
     }
 
-    private fun layout(song: SavedSong, transpose: Int, lyrics: Lyrics?, opt: PdfOptions): List<List<(Canvas) -> Unit>> {
+    private fun layout(song: SavedSong, transpose: Int, capo: Int, lyrics: Lyrics?, opt: PdfOptions): List<List<(Canvas) -> Unit>> {
         val f = opt.textSize.scale
         val w = opt.paper.width.toFloat(); val h = opt.paper.height.toFloat()
         val bottom = h - M - 8f
-        val chords = song.chords.map { Music.transpose(it, transpose) }
+        val chords = song.chords.map { Music.transpose(it, transpose - capo) }
         val key = Music.transpose(song.key, transpose)
 
         val pages = ArrayList<MutableList<(Canvas) -> Unit>>()
@@ -106,11 +110,11 @@ object ChordSheetPdf {
         val ty = y; ops.add { it.drawText(title, M, ty, titleP) }
         if (song.artist.isNotBlank()) { y += 15f * f; val ay = y; ops.add { it.drawText(song.artist, M, ay, artistP) } }
         y += 10f
-        val capo = Music.capoFor(transpose)
         val chips = listOfNotNull(
             "Τόνος: ${Music.keyNameGreek(key)}" + if (transpose != 0) " (${if (transpose > 0) "+" else ""}$transpose)" else "",
             "%.0f BPM".format(song.bpm),
-            if (transpose != 0 && capo != null) "ή capo ${capo}ο τάστο με τα αρχικά σχήματα" else "Capo: —",
+            if (capo > 0) "Capo: ${capo}ο τάστο" else "Capo: —",
+            opt.instrument.takeIf { it != Instrument.Guitar }?.label,
         )
         var cx = M
         val chipH = 15f * f
@@ -139,7 +143,7 @@ object ChordSheetPdf {
                 val rowY = y
                 used.subList(r * perRow, minOf(used.size, (r + 1) * perRow)).forEachIndexed { i, ch ->
                     val x = M + i * (dw + gap)
-                    ops.add { drawDiagram(it, ch, x, rowY) }
+                    ops.add { drawDiagram(it, ch, x, rowY, opt.instrument, opt.leftHanded) }
                 }
                 y += dh
             }
@@ -150,7 +154,9 @@ object ChordSheetPdf {
 
         // ---- body ----
         val maxW = w - 2 * M
-        if (lyrics != null && opt.lyrics && !opt.bars) {
+        val showLyrics = lyrics != null && opt.lyrics
+        val showBars = opt.bars || !showLyrics
+        if (showLyrics) {
             for (row in LyricsLayout.rows(chords, song.beats, lyrics)) {
                 when (row) {
                     is SheetRow.Gap -> y += 6f * f
@@ -205,34 +211,72 @@ object ChordSheetPdf {
                     }
                 }
             }
-        } else {
-            // bars: 4 per row, 4 beats per bar
+        }
+        if (showBars) {
+            // bars: 4 per row, one box per beat; the chord is written where it starts,
+            // the following beats of the same chord are lightly tinted
+            if (showLyrics) {
+                need(40f * f)
+                y += 12f * f
+                val label = "ΜΠΑΡΕΣ"
+                val tw = pillP.measureText(label) + 14f
+                val ph = 13f * f
+                val y0 = y
+                ops.add { c ->
+                    c.drawRoundRect(RectF(M, y0, M + tw, y0 + ph), ph / 2, ph / 2, pillStroke)
+                    c.drawText(label, M + 7f, y0 + ph * 0.73f, pillP)
+                }
+                y += ph + 6f
+            }
+            val hint = "Κάθε κουτάκι = 1 χτύπος · 4 χτύποι ανά μπάρα"
+            need(14f)
+            val hy = y + 8f
+            ops.add { it.drawText(hint, M, hy, greyP) }
+            y += 16f
             val pad = (4 - song.downbeat % 4) % 4
             val total = pad + chords.size
-            val barW = maxW / 4f
-            val rowH = 26f * f
-            val bigChord = Paint(chordP).apply { textSize = 12.5f * f }
-            y += 4f
+            val numW = 16f
+            val barGap = 7f
+            val beatGap = 2f
+            val barW = (maxW - numW - 3 * barGap) / 4f
+            val beatW = (barW - 3 * beatGap) / 4f
+            val boxH = 22f * f
+            val startFill = Paint().apply { color = Color.rgb(0xCD, 0xEF, 0xE6); isAntiAlias = true }
+            val holdFill = Paint().apply { color = Color.rgb(0xEE, 0xF8, 0xF5); isAntiAlias = true }
+            val emptyFill = Paint().apply { color = Color.rgb(0xF3, 0xF4, 0xF6); isAntiAlias = true }
+            val edge = Paint().apply { color = TEAL; strokeWidth = 2f }
+            val boxChord = Paint(chordP).apply { textSize = 9.5f * f }
+            val numP = Paint().apply { color = LIGHT; textSize = 7.5f; textAlign = Paint.Align.RIGHT; isAntiAlias = true }
             var beat = 0
+            var barNo = 1
             while (beat < total) {
-                need(rowH)
+                need(boxH + 4f)
                 val y0 = y
+                val no = barNo
+                ops.add { it.drawText("$no", M + numW - 4f, y0 + boxH * 0.65f, numP) }
                 for (b in 0 until 4) {
-                    val x0 = M + b * barW
-                    ops.add { it.drawRect(RectF(x0, y0, x0 + barW, y0 + rowH), barLine) }
                     for (k in 0 until 4) {
                         val i = beat + b * 4 + k - pad
-                        if (i < 0 || i >= chords.size) continue
-                        val ch = chords[i]
-                        val change = i == 0 || ch != chords[i - 1]
-                        val x = x0 + 6f + k * (barW - 8f) / 4f
-                        val by = y0 + rowH * 0.66f
-                        if (change && ch != "N") ops.add { it.drawText(ch, x, by, bigChord) }
-                        else ops.add { it.drawText("·", x, by, dotP) }
+                        val x0 = M + numW + b * (barW + barGap) + k * (beatW + beatGap)
+                        val ch = if (i in chords.indices) chords[i] else null
+                        val starts = ch != null && ch != "N" && (i == 0 || ch != chords[i - 1])
+                        val fill = when {
+                            ch == null || ch == "N" -> emptyFill
+                            starts -> startFill
+                            else -> holdFill
+                        }
+                        ops.add { c ->
+                            c.drawRoundRect(RectF(x0, y0, x0 + beatW, y0 + boxH), 3f, 3f, fill)
+                            if (starts) {
+                                c.drawLine(x0 + 1f, y0 + 1f, x0 + 1f, y0 + boxH - 1f, edge)
+                                c.drawText(ch!!, x0 + 3.5f, y0 + 10.5f * f, boxChord)
+                            }
+                        }
                     }
                 }
                 beat += 16
-                y += rowH
+                barNo += 4
+                y += boxH + 4f
             }
         }
         return pages
@@ -267,24 +311,27 @@ object ChordSheetPdf {
         return out
     }
 
-    private fun drawDiagram(c: Canvas, chord: String, x: Float, y: Float) {
-        val shape = Music.shape(chord) ?: return
+    private fun drawDiagram(c: Canvas, chord: String, x: Float, y: Float, instrument: Instrument, leftHanded: Boolean) {
         val dark = Color.rgb(0x17, 0x19, 0x1C)
+        if (instrument == Instrument.Piano) { drawPiano(c, chord, x, y); return }
+        val shape = Music.shape(chord, instrument, leftHanded) ?: return
         val ink = Paint().apply { color = dark; isAntiAlias = true }
         val stroke = Paint().apply { color = Color.rgb(0x4D, 0x53, 0x5A); strokeWidth = 0.9f; style = Paint.Style.STROKE; isAntiAlias = true }
         val inkStroke = Paint().apply { color = dark; strokeWidth = 1f; style = Paint.Style.STROKE; isAntiAlias = true }
         val white = Paint().apply { color = Color.WHITE; textSize = 6.5f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; isAntiAlias = true }
         val label = Paint().apply { color = dark; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; isAntiAlias = true }
         val num = Paint().apply { color = LIGHT; textSize = 7f; textAlign = Paint.Align.RIGHT; isAntiAlias = true }
-        val left = x + 9f; val top = y + 12f; val sx = 8.4f; val sy = 12f; val r = 3.6f
+        val n = shape.frets.size
+        val sx = if (n >= 6) 8.4f else minOf(12f, 42f / (n - 1))
+        val left = x + 9f + (42f - sx * (n - 1)) / 2f; val top = y + 12f; val sy = 12f; val r = 3.6f
         val base = shape.baseFret
         for (i in 0..4) {
             val p = if (i == 0 && base == 1) Paint(stroke).apply { strokeWidth = 2.4f } else stroke
-            c.drawLine(left, top + i * sy, left + 5 * sx, top + i * sy, p)
+            c.drawLine(left, top + i * sy, left + (n - 1) * sx, top + i * sy, p)
         }
-        for (s in 0 until 6) c.drawLine(left + s * sx, top, left + s * sx, top + 4 * sy, stroke)
+        for (s in 0 until n) c.drawLine(left + s * sx, top, left + s * sx, top + 4 * sy, stroke)
         if (base > 1) c.drawText("$base", left - 2.5f, top + sy * 0.65f, num)
-        for (s in 0 until 6) {
+        for (s in 0 until n) {
             val cx = left + s * sx
             when {
                 shape.frets[s] == 0 -> c.drawCircle(cx, top - 5f, 2.4f, inkStroke)
@@ -295,18 +342,46 @@ object ChordSheetPdf {
             }
         }
         val barre = shape.barreFret()
-        val barreStrings = if (barre != null) (0 until 6).filter { shape.frets[it] == barre && shape.fingers[it] == 1 } else emptyList()
+        val barreStrings = if (barre != null) (0 until n).filter { shape.frets[it] == barre && shape.fingers[it] == 1 } else emptyList()
         if (barre != null && barreStrings.size >= 2) {
             val by = top + (barre - base + 0.5f) * sy
             c.drawRoundRect(RectF(left + barreStrings.min() * sx - r, by - r, left + barreStrings.max() * sx + r, by + r), r, r, ink)
         }
-        for (s in 0 until 6) {
+        for (s in 0 until n) {
             val fr = shape.frets[s]
             if (fr <= 0 || (barre != null && s in barreStrings)) continue
             val cx = left + s * sx; val cy = top + (fr - base + 0.5f) * sy
             c.drawCircle(cx, cy, r, ink)
             if (shape.fingers[s] > 0) c.drawText("${shape.fingers[s]}", cx, cy + 2.3f, white)
         }
-        c.drawText(chord, left + 2.5f * sx, top + 4 * sy + 13f, label)
+        c.drawText(chord, left + (n - 1) / 2f * sx, top + 4 * sy + 13f, label)
+    }
+
+    /** One octave and a half of keys with the chord's notes coloured. */
+    private fun drawPiano(c: Canvas, chord: String, x: Float, y: Float) {
+        val pcs = Music.pitchClasses(chord) ?: return
+        val whites = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+        val kw = 5.2f; val kh = 34f; val top = y + 10f
+        val lit = Paint().apply { color = TEAL; isAntiAlias = true }
+        val white = Paint().apply { color = Color.WHITE; isAntiAlias = true }
+        val black = Paint().apply { color = Color.rgb(0x17, 0x19, 0x1C); isAntiAlias = true }
+        val edge = Paint().apply { color = Color.rgb(0x9A, 0xA0, 0xA8); style = Paint.Style.STROKE; strokeWidth = 0.6f }
+        val root = pcs[0]
+        fun on(pc: Int, octave: Int): Boolean { val abs = octave * 12 + pc; return pc in pcs && abs >= root && abs < root + 12 }
+        for (i in 0 until 10) {
+            val pc = whites[i % 7]
+            val r = RectF(x + i * kw, top, x + (i + 1) * kw, top + kh)
+            c.drawRect(r, if (on(pc, i / 7)) lit else white)
+            c.drawRect(r, edge)
+        }
+        val blacks = listOf(0 to 1, 1 to 3, 3 to 6, 4 to 8, 5 to 10)
+        for (oct in 0 until 2) for ((after, pc) in blacks) {
+            val idx = oct * 7 + after + 1
+            if (idx >= 10) continue
+            val bx = x + idx * kw - kw * 0.32f
+            c.drawRect(RectF(bx, top, bx + kw * 0.64f, top + kh * 0.6f), if (on(pc, oct)) lit else black)
+        }
+        val label = Paint().apply { color = Color.rgb(0x17, 0x19, 0x1C); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; isAntiAlias = true }
+        c.drawText(chord, x + 5 * kw, top + kh + 14f, label)
     }
 }

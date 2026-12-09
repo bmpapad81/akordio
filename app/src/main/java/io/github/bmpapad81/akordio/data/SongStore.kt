@@ -21,7 +21,15 @@ data class SavedSong(
     val chords: List<String>,
     val savedAt: Long,
     val analyzerVersion: Int = ANALYZER_VERSION,
-)
+    /** Per beat, likeliest chords with percentages ("Bm:58,D:27,G:9"); empty for older songs. */
+    val alts: List<String> = emptyList(),
+    /** The chords as the analysis found them, kept once the user corrects any. */
+    val original: List<String>? = null,
+) {
+    /** True for beats whose chord the user has corrected. */
+    fun isEdited(i: Int): Boolean = original != null && i in chords.indices && i in original.indices && chords[i] != original[i]
+    val editCount: Int get() = if (original == null) 0 else chords.indices.count { isEdited(it) }
+}
 
 const val ANALYZER_VERSION = 1
 
@@ -39,6 +47,10 @@ class SongStore(context: Context) {
     fun save(song: SavedSong) {
         file(song.videoId).writeText(json.encodeToString(SavedSong.serializer(), song))
     }
+
+    fun delete(videoId: String) { file(videoId).delete() }
+
+    fun all(): List<SavedSong> = recent(Int.MAX_VALUE)
 
     fun recent(limit: Int = 30): List<SavedSong> =
         dir.listFiles { f -> f.extension == "json" }.orEmpty()

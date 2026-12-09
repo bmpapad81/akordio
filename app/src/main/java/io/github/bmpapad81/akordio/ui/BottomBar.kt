@@ -21,29 +21,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.Tab
+import io.github.bmpapad81.akordio.data.IconStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.padding
 
 @Composable
 fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
+    val style = LocalIconStyle.current
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         Row(Modifier.fillMaxWidth().height(64.dp).background(p.panel)) {
             listOf(
-                Tab.Home to ("⌂" to "Αρχική"), Tab.Library to ("♥" to "Βιβλιοθήκη"),
-                Tab.Tools to ("♩" to "Κούρδισμα"), Tab.Settings to ("" to "Ρυθμίσεις"),
+                Tab.Home to (AppIconName.Home to "Αρχική"), Tab.Library to (AppIconName.Library to "Βιβλιοθήκη"),
+                Tab.Tools to (AppIconName.Tuner to "Κούρδισμα"), Tab.Settings to (AppIconName.Settings to "Ρυθμίσεις"),
             ).forEach { (tab, v) ->
                 val on = tab == current
+                val tint = if (on) p.accent else p.muted
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clickable { onSelect(tab) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    if (v.first.isEmpty()) {
-                        Icon(Icons.Outlined.Settings, null, tint = if (on) p.accent else p.muted, modifier = Modifier.size(24.dp))
-                    } else {
-                        Text(v.first, color = if (on) p.accent else p.muted, fontSize = 20.sp)
-                    }
-                    Text(v.second, color = if (on) p.accent else p.muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    Box(
+                        if (on && style == IconStyle.Filled) Modifier.clip(RoundedCornerShape(14.dp)).background(p.accent.copy(alpha = 0.16f)).padding(horizontal = 16.dp, vertical = 3.dp)
+                        else Modifier.padding(vertical = 3.dp)
+                    ) { AppIcon(v.first, tint, 22.dp, active = on) }
+                    Text(v.second, color = tint, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }

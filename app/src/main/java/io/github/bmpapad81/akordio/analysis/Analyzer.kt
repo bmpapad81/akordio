@@ -22,6 +22,8 @@ class AnalysisResult(
     val key: String,
     /** Index of the first beat that starts a bar (0..3). */
     val downbeat: Int,
+    /** Per beat, the three likeliest chords with a percentage, e.g. "Bm:58,D:27,G:9". */
+    val alts: List<String> = emptyList(),
 )
 
 /**
@@ -118,6 +120,15 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         val chords = List(nBeats) { i ->
             if (energy[i] < 0.02 * maxEnergy) "N" else TEMPLATES[path[i]].name
         }
+        // the three likeliest chords per beat, for the "correct a chord" window
+        val alts = List(nBeats) { i ->
+            val e = emissions[i]
+            val mx = e.max()
+            val w = DoubleArray(e.size) { j -> kotlin.math.exp((e[j] - mx) * 20.0) }
+            val sum = w.sum()
+            w.indices.sortedByDescending { w[it] }.take(3)
+                .joinToString(",") { j -> TEMPLATES[j].name + ":" + (100 * w[j] / sum).toInt() }
+        }
         progress.update(STEP_CHORDS, 1f)
 
         // 5. Key tie-break between relative major/minor, from the chords themselves
@@ -133,7 +144,7 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
             if (c > bestCount) { bestCount = c; bestPhase = ph }
         }
         progress.update(STEP_KEY, 1f)
-        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
     }
 
     // ---------- rhythm ----------

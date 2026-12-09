@@ -1,6 +1,6 @@
 package io.github.bmpapad81.akordio.music
 
-/** A guitar chord shape: frets per string (E A D G B e), -1 = muted, 0 = open. */
+/** A chord shape on a string instrument: frets per string, lowest string first; -1 = muted, 0 = open. */
 class ChordShape(
     val frets: IntArray,
     /** Finger per string: 1 index, 2 middle, 3 ring, 4 little, 0 none. */
@@ -33,6 +33,15 @@ class ChordShape(
         val count = frets.indices.count { frets[it] == lo && fingers[it] == 1 }
         return if (count >= 2) lo else null
     }
+}
+
+/** Instruments the chord diagrams can be drawn for. Tunings are MIDI notes, lowest string first. */
+enum class Instrument(val label: String, val tuning: IntArray, val stringNames: List<String>) {
+    Guitar("Κιθάρα", intArrayOf(40, 45, 50, 55, 59, 64), listOf("E", "A", "D", "G", "B", "e")),
+    Ukulele("Ουκουλέλε", intArrayOf(67, 60, 64, 69), listOf("G", "C", "E", "A")),
+    Bouzouki4("Μπουζούκι τετράχορδο", intArrayOf(48, 53, 57, 62), listOf("C", "F", "A", "D")),
+    Bouzouki3("Μπουζούκι τρίχορδο", intArrayOf(50, 57, 62), listOf("D", "A", "D")),
+    Piano("Πιάνο", intArrayOf(), emptyList()),
 }
 
 object Music {
@@ -94,10 +103,93 @@ object Music {
         return if (s in 1..7) s else null
     }
 
+    /** Guitar shape (the classic hand-made ones). */
     fun shape(chord: String): ChordShape? {
         val (root, q) = parse(chord) ?: return null
         val name = NAMES[root] + q
         return SHAPES[name]
+    }
+
+    /** Shape on [instrument], mirrored for left-handed players. Null for the piano or unknown chords. */
+    fun shape(chord: String, instrument: Instrument, leftHanded: Boolean = false): ChordShape? {
+        val base = when (instrument) {
+            Instrument.Piano -> return null
+            Instrument.Guitar -> shape(chord)
+            else -> {
+                val (root, q) = parse(chord) ?: return null
+                val key = instrument.name + NAMES[root] + q
+                val pcs = pitchClasses(chord) ?: return null
+                synchronized(found) { if (key in found) found[key] else find(pcs, instrument.tuning).also { found[key] = it } }
+            }
+        } ?: return null
+        return if (leftHanded) ChordShape(base.frets.reversedArray(), base.fingers.reversedArray()) else base
+    }
+
+    /** Root, third and fifth of a major or minor chord, as pitch classes (C = 0). */
+    fun pitchClasses(chord: String): IntArray? {
+        val (root, q) = parse(chord) ?: return null
+        val third = if (q.startsWith("m")) 3 else 4
+        return intArrayOf(root, (root + third) % 12, (root + 7) % 12)
+    }
+
+    private val found = HashMap<String, ChordShape?>()
+
+    /**
+     * Searches every fingering in the first 12 frets and keeps the easiest one that plays the chord:
+     * all strings sounding a chord note, root and third present, at most a 4-fret stretch, 4 fingers
+     * (finger 1 may lie across as a barre), low positions and open strings preferred.
+     */
+    private fun find(pcs: IntArray, tuning: IntArray): ChordShape? {
+        val n = tuning.size
+        val options = Array(n) { s -> (0..12).filter { f -> (tuning[s] + f) % 12 in pcs } }
+        var best: ChordShape? = null
+        var bestCost = Double.MAX_VALUE
+        val cur = IntArray(n)
+        fun visit(s: Int) {
+            if (s == n) {
+                val notes = (0 until n).map { (tuning[it] + cur[it]) % 12 }.toSet()
+                if (pcs[0] !in notes || pcs[1] !in notes) return
+                if (n >= 4 && pcs[2] !in notes) return
+                val pressed = cur.filter { it > 0 }
+                val lo = pressed.minOrNull() ?: 0
+                val hi = pressed.maxOrNull() ?: 0
+                if (hi - lo > 3) return
+                val fingers = fingersFor(cur) ?: return
+                val lowest = (0 until n).minBy { tuning[it] + cur[it] }
+                val rootLow = (tuning[lowest] + cur[lowest]) % 12 == pcs[0]
+                val cost = (hi - lo) * 1.5 + lo * 0.7 + pressed.size * 0.4 +
+                    (if (rootLow) 0.0 else if (n >= 4) 1.2 else 0.4) +
+                    (if (fingers.count { it == 1 } > 1) 1.0 else 0.0)
+                if (cost < bestCost) { bestCost = cost; best = ChordShape(cur.copyOf(), fingers) }
+                return
+            }
+            for (f in options[s]) { cur[s] = f; visit(s + 1) }
+        }
+        visit(0)
+        return best
+    }
+
+    /** Fingers for a fingering, or null if a hand cannot play it. */
+    private fun fingersFor(frets: IntArray): IntArray? {
+        val pressed = frets.indices.filter { frets[it] > 0 }
+        val fingers = IntArray(frets.size)
+        if (pressed.isEmpty()) return fingers
+        val order = pressed.sortedWith(compareBy({ frets[it] }, { it }))
+        if (pressed.size <= 4) {
+            order.forEachIndexed { i, s -> fingers[s] = i + 1 }
+            return fingers
+        }
+        // barre with finger 1 on the lowest fret
+        val lo = frets[order.first()]
+        val barre = pressed.filter { frets[it] == lo }
+        if (barre.size < 2) return null
+        val a = barre.min(); val b = barre.max()
+        if ((a..b).any { frets[it] in 0 until lo }) return null
+        val rest = order.filter { frets[it] != lo }
+        if (rest.size > 3) return null
+        barre.forEach { fingers[it] = 1 }
+        rest.forEachIndexed { i, s -> fingers[s] = i + 2 }
+        return fingers
     }
 
     private fun s(frets: String, fingers: String): ChordShape {
