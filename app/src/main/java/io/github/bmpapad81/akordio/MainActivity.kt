@@ -23,6 +23,8 @@ import io.github.bmpapad81.akordio.ui.ToolsScreen
 import io.github.bmpapad81.akordio.ui.BottomBar
 import io.github.bmpapad81.akordio.data.ChordSheetPdf
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.LaunchedEffect
+import io.github.bmpapad81.akordio.ui.PdfDialogs
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -71,8 +73,17 @@ class MainActivity : ComponentActivity() {
                                 lists = vm.library.lists,
                                 onAddToList = { vm.addToList(it, id) },
                                 onCreateListAndAdd = { vm.createList(it, id) },
-                                onExportPdf = { t -> ChordSheetPdf.share(this@MainActivity, s.song, t) },
+                                onExportPdf = { t -> vm.requestPdf(s.song, t) },
+                                onExportPdfOwnLyrics = { t -> vm.pastePdf(s.song, t) },
                             )
+                            PdfDialogs(vm)
+                            val pdf = vm.pdf
+                            LaunchedEffect(pdf) {
+                                if (pdf is PdfState.Ready) {
+                                    vm.pdfDone()
+                                    ChordSheetPdf.share(this@MainActivity, pdf.song, pdf.transpose, pdf.lyrics)
+                                }
+                            }
                         }
                     }
                 }

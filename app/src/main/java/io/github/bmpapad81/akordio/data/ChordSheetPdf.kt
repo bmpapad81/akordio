@@ -12,14 +12,18 @@ import androidx.core.content.FileProvider
 import io.github.bmpapad81.akordio.music.Music
 import java.io.File
 
-/** Makes an A4 chord sheet (bars with chords, then the chord diagrams) and opens the share menu. */
+/**
+ * Makes an A4 chord sheet and opens the share menu. With lyrics: the words with the chords over them;
+ * without: bars with chords. The diagrams of every chord used come at the end.
+ */
 object ChordSheetPdf {
     private const val W = 595
     private const val H = 842
     private const val M = 40f
+    private val TEAL = Color.rgb(0x0F, 0x76, 0x6E)
 
-    fun share(context: Context, song: SavedSong, transpose: Int) {
-        val file = create(context, song, transpose)
+    fun share(context: Context, song: SavedSong, transpose: Int, lyrics: Lyrics? = null) {
+        val file = create(context, song, transpose, lyrics)
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "application/pdf"
@@ -30,7 +34,7 @@ object ChordSheetPdf {
         context.startActivity(Intent.createChooser(send, "Φύλλο συγχορδιών").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    fun create(context: Context, song: SavedSong, transpose: Int): File {
+    fun create(context: Context, song: SavedSong, transpose: Int, lyrics: Lyrics? = null): File {
         val chords = song.chords.map { Music.transpose(it, transpose) }
         val key = Music.transpose(song.key, transpose)
         val doc = PdfDocument()
@@ -58,34 +62,80 @@ object ChordSheetPdf {
         c.drawText(info, M, y, small)
         y += 22f
 
-        // bars: 4 per row, 4 beats per bar
-        val pad = (4 - song.downbeat % 4) % 4
-        val total = pad + chords.size
-        val barW = (W - 2 * M) / 4f
-        val rowH = 24f
-        var beat = 0
-        while (beat < total) {
-            if (y + rowH > H - M) {
-                doc.finishPage(page)
-                pageNo++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
-                c = page.canvas
-                y = M
-            }
-            for (b in 0 until 4) {
-                val x0 = M + b * barW
-                c.drawRect(RectF(x0, y, x0 + barW, y + rowH), line)
-                for (k in 0 until 4) {
-                    val i = beat + b * 4 + k - pad
-                    if (i < 0 || i >= chords.size) continue
-                    val ch = chords[i]
-                    val change = i == 0 || ch != chords[i - 1]
-                    val x = x0 + 6f + k * (barW - 8f) / 4f
-                    if (change && ch != "N") c.drawText(ch, x, y + 16f, chordP) else c.drawText("·", x, y + 16f, dot)
+        fun newPage() {
+            doc.finishPage(page)
+            pageNo++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            c = page.canvas
+            y = M
+        }
+
+        if (lyrics != null) {
+            val words = Paint().apply { color = Color.BLACK; textSize = 11.5f; isAntiAlias = true }
+            val chordT = Paint().apply { color = TEAL; textSize = 11f; typeface = Typeface.DEFAULT_BOLD; isAntiAlias = true }
+            val label = Paint().apply { color = TEAL; textSize = 9.5f; isAntiAlias = true }
+            val maxW = W - 2 * M
+            val rows = LyricsLayout.rows(chords, song.beats, lyrics)
+            for (row in rows) {
+                when (row) {
+                    is SheetRow.Gap -> { y += 8f }
+                    is SheetRow.Chords -> {
+                        var x = M
+                        if (y + 18f > H - M - 14f) newPage()
+                        y += 13f
+                        row.label?.let { c.drawText("$it:", x, y, label); x += label.measureText("$it:") + 8f }
+                        for (ch in row.chords) {
+                            val w = chordT.measureText(ch)
+                            if (x + w > W - M) { x = M + 20f; y += 15f; if (y > H - M - 14f) { newPage(); y += 13f } }
+                            c.drawText(ch, x, y, chordT)
+                            x += w + 14f
+                        }
+                        y += 6f
+                    }
+                    is SheetRow.Line -> {
+                        for ((text, chordsHere) in wrap(row, words, maxW)) {
+                            val h = if (chordsHere.isEmpty()) 16f else 29f
+                            if (y + h > H - M - 14f) newPage()
+                            if (chordsHere.isNotEmpty()) {
+                                var minX = M
+                                for ((at, ch) in chordsHere) {
+                                    val x = maxOf(M + words.measureText(text, 0, at.coerceIn(0, text.length)), minX)
+                                    c.drawText(ch, x, y + 11f, chordT)
+                                    minX = x + chordT.measureText(ch) + 5f
+                                }
+                                y += 13f
+                            }
+                            c.drawText(text, M, y + 12f, words)
+                            y += 16f
+                        }
+                    }
                 }
             }
-            beat += 16
-            y += rowH
+        } else {
+            // bars: 4 per row, 4 beats per bar
+            val pad = (4 - song.downbeat % 4) % 4
+            val total = pad + chords.size
+            val barW = (W - 2 * M) / 4f
+            val rowH = 24f
+            var beat = 0
+            while (beat < total) {
+                if (y + rowH > H - M) newPage()
+                for (b in 0 until 4) {
+                    val x0 = M + b * barW
+                    c.drawRect(RectF(x0, y, x0 + barW, y + rowH), line)
+                    for (k in 0 until 4) {
+                        val i = beat + b * 4 + k - pad
+                        if (i < 0 || i >= chords.size) continue
+                        val ch = chords[i]
+                        val change = i == 0 || ch != chords[i - 1]
+                        val x = x0 + 6f + k * (barW - 8f) / 4f
+                        if (change && ch != "N") c.drawText(ch, x, y + 16f, chordP) else c.drawText("·", x, y + 16f, dot)
+                    }
+                }
+                beat += 16
+                y += rowH
+            }
+
         }
 
         // diagrams of every chord used
@@ -105,6 +155,10 @@ object ChordSheetPdf {
             drawDiagram(c, ch, x, y)
             x += 90f
         }
+        lyrics?.let { l ->
+            val note = "Στίχοι: ${l.source}" + if (!l.synced) " · θέσεις συγχορδιών κατά προσέγγιση" else ""
+            c.drawText(note, M, H - 32f, small)
+        }
         c.drawText("Akordio · github.com/bmpapad81/akordio", M, H - 20f, small)
         doc.finishPage(page)
 
@@ -113,6 +167,29 @@ object ChordSheetPdf {
         val out = File(dir, "$safe.pdf")
         out.outputStream().use { doc.writeTo(it) }
         doc.close()
+        return out
+    }
+
+    /** Splits a long line at spaces so each piece fits the page; every chord goes with the piece its index falls in. */
+    private fun wrap(row: SheetRow.Line, paint: Paint, maxW: Float): List<Pair<String, List<Pair<Int, String>>>> {
+        val text = row.text
+        if (paint.measureText(text) <= maxW) return listOf(text to row.chords)
+        val out = ArrayList<Pair<String, List<Pair<Int, String>>>>()
+        var from = 0
+        while (from < text.length) {
+            var end = text.length
+            while (end > from && paint.measureText(text, from, end) > maxW) {
+                val sp = text.lastIndexOf(' ', end - 1)
+                end = if (sp > from) sp else end - 1
+            }
+            if (end <= from) end = minOf(text.length, from + 1)
+            val piece = text.substring(from, end)
+            val chordsHere = row.chords.filter { it.first >= from && (it.first < end || end == text.length) }
+                .map { (it.first - from).coerceAtMost(piece.length) to it.second }
+            out.add(piece to chordsHere)
+            from = end
+            while (from < text.length && text[from] == ' ') from++
+        }
         return out
     }
 
