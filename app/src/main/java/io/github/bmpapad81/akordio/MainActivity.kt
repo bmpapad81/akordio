@@ -21,10 +21,10 @@ import io.github.bmpapad81.akordio.ui.LibraryScreen
 import io.github.bmpapad81.akordio.ui.ListDetailScreen
 import io.github.bmpapad81.akordio.ui.ToolsScreen
 import io.github.bmpapad81.akordio.ui.BottomBar
-import io.github.bmpapad81.akordio.data.ChordSheetPdf
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.LaunchedEffect
 import io.github.bmpapad81.akordio.ui.PdfDialogs
+import io.github.bmpapad81.akordio.ui.PdfPreviewScreen
+import io.github.bmpapad81.akordio.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handleShare(intent)
         setContent {
-            AkordioTheme {
+            AkordioTheme(vm.settings.theme) {
                 val p = LocalPalette.current
                 Box(
                     Modifier
@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                                     Tab.Home -> HomeScreen(vm)
                                     Tab.Library -> LibraryScreen(vm)
                                     Tab.Tools -> ToolsScreen()
+                                    Tab.Settings -> SettingsScreen(vm)
                                 }
                             }
                             BottomBar(vm.tab) { vm.tab = it }
@@ -74,15 +75,11 @@ class MainActivity : ComponentActivity() {
                                 onAddToList = { vm.addToList(it, id) },
                                 onCreateListAndAdd = { vm.createList(it, id) },
                                 onExportPdf = { t -> vm.requestPdf(s.song, t) },
-                                onExportPdfOwnLyrics = { t -> vm.pastePdf(s.song, t) },
                             )
                             PdfDialogs(vm)
-                            val pdf = vm.pdf
-                            LaunchedEffect(pdf) {
-                                if (pdf is PdfState.Ready) {
-                                    vm.pdfDone()
-                                    ChordSheetPdf.share(this@MainActivity, pdf.song, pdf.transpose, pdf.lyrics)
-                                }
+                            vm.preview?.let { pv ->
+                                BackHandler { vm.closePreview() }
+                                PdfPreviewScreen(vm, pv)
                             }
                         }
                     }

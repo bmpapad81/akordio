@@ -100,7 +100,6 @@ fun PlayerScreen(
     onAddToList: (String) -> Unit = {},
     onCreateListAndAdd: (String) -> Unit = {},
     onExportPdf: (Int) -> Unit = {},
-    onExportPdfOwnLyrics: (Int) -> Unit = {},
 ) {
     val p = LocalPalette.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -170,8 +169,7 @@ fun PlayerScreen(
                 )
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text("Πρόσθεσε σε λίστα") }, onClick = { menuOpen = false; listDialog = true })
-                    DropdownMenuItem(text = { Text("Φύλλο συγχορδιών με στίχους (PDF)") }, onClick = { menuOpen = false; onExportPdf(transpose) })
-                    DropdownMenuItem(text = { Text("Φύλλο με δικούς μου στίχους (PDF)") }, onClick = { menuOpen = false; onExportPdfOwnLyrics(transpose) })
+                    DropdownMenuItem(text = { Text("Φύλλο συγχορδιών (PDF)") }, onClick = { menuOpen = false; onExportPdf(transpose) })
                     DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = { menuOpen = false; onReanalyze() })
                 }
             }

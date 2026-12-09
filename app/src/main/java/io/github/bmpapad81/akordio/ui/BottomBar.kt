@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,14 +28,21 @@ fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         Row(Modifier.fillMaxWidth().height(64.dp).background(p.panel)) {
-            listOf(Tab.Home to ("⌂" to "Αρχική"), Tab.Library to ("♥" to "Βιβλιοθήκη"), Tab.Tools to ("♩" to "Κούρδισμα")).forEach { (tab, v) ->
+            listOf(
+                Tab.Home to ("⌂" to "Αρχική"), Tab.Library to ("♥" to "Βιβλιοθήκη"),
+                Tab.Tools to ("♩" to "Κούρδισμα"), Tab.Settings to ("" to "Ρυθμίσεις"),
+            ).forEach { (tab, v) ->
                 val on = tab == current
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clickable { onSelect(tab) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(v.first, color = if (on) p.accent else p.muted, fontSize = 20.sp)
+                    if (v.first.isEmpty()) {
+                        Icon(Icons.Outlined.Settings, null, tint = if (on) p.accent else p.muted, modifier = Modifier.size(24.dp))
+                    } else {
+                        Text(v.first, color = if (on) p.accent else p.muted, fontSize = 20.sp)
+                    }
                     Text(v.second, color = if (on) p.accent else p.muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 }
             }

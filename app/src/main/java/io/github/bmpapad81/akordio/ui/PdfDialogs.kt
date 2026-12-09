@@ -62,7 +62,7 @@ fun PdfDialogs(vm: MainViewModel) {
 }
 
 @Composable
-private fun PasteDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
+internal fun PasteDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
     val p = LocalPalette.current
     val clipboard = LocalClipboardManager.current
     var text by remember { mutableStateOf("") }

@@ -47,8 +47,12 @@ val LightPalette = Palette(
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
 @Composable
-fun AkordioTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun AkordioTheme(mode: io.github.bmpapad81.akordio.data.ThemeMode = io.github.bmpapad81.akordio.data.ThemeMode.System, content: @Composable () -> Unit) {
+    val dark = when (mode) {
+        io.github.bmpapad81.akordio.data.ThemeMode.Dark -> true
+        io.github.bmpapad81.akordio.data.ThemeMode.Light -> false
+        else -> isSystemInDarkTheme()
+    }
     val p = if (dark) DarkPalette else LightPalette
     val scheme = if (dark) {
         darkColorScheme(

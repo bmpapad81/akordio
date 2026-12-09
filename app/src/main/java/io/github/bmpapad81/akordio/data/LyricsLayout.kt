@@ -7,6 +7,8 @@ sealed interface SheetRow {
     /** Chords with no words: intro, instrumental parts, ending. */
     class Chords(val label: String?, val chords: List<String>) : SheetRow
     data object Gap : SheetRow
+    /** Start of a verse or chorus. */
+    class Section(val label: String) : SheetRow
 }
 
 /** Puts the chords of the song over the words of the lyrics, using the time of every beat. */
@@ -30,6 +32,7 @@ object LyricsLayout {
         fun chordsBetween(a: Float, b: Float) = changes.filter { it.time >= a && it.time < b && it.chord != "N" }.map { it.chord }
         fun activeAt(t: Float): String? = changes.lastOrNull { it.time <= t }?.chord?.takeIf { it != "N" }
 
+        val labels = sectionLabels(lines, lyrics.synced)
         val firstStart = lines.first().first
         intro(chordsBetween(0f, firstStart - EARLY))?.let { out.add(SheetRow.Chords("Εισαγωγή", it)); out.add(SheetRow.Gap) }
 
@@ -42,6 +45,7 @@ object LyricsLayout {
                 if (inst.size >= 2) { out.add(SheetRow.Chords("Οργανικό", inst)); out.add(SheetRow.Gap) }
                 continue
             }
+            labels[idx]?.let { if (out.lastOrNull() is SheetRow.Gap) out.removeAt(out.size - 1); out.add(SheetRow.Section(it)) }
             val span = minOf(next - start, MAX_LINE_SECONDS).coerceAtLeast(1f)
             val placed = ArrayList<Pair<Int, String>>()
             val first = changes.firstOrNull { it.time >= start - EARLY && it.time < start + EARLY }
@@ -65,6 +69,29 @@ object LyricsLayout {
             out[out.size - 1] = SheetRow.Chords("Τέλος", last.chords)
         }
         return out
+    }
+
+    /**
+     * Splits the lines into blocks (at empty lines, or long pauses in timed lyrics) and names them:
+     * a block whose opening line comes back later is the chorus, the rest are verses.
+     * Returns the label for the first line of each block; nothing when the song is one block.
+     */
+    private fun sectionLabels(lines: List<Pair<Float, String>>, synced: Boolean): Map<Int, String> {
+        val blocks = ArrayList<MutableList<Int>>()
+        var current: MutableList<Int>? = null
+        var prevStart = -100f
+        for ((i, l) in lines.withIndex()) {
+            if (l.second.isEmpty()) { current = null; continue }
+            if (current == null || (synced && l.first - prevStart > 12f)) {
+                current = ArrayList(); blocks.add(current)
+            }
+            current.add(i)
+            prevStart = l.first
+        }
+        if (blocks.size < 2) return emptyMap()
+        fun key(i: Int) = lines[i].second.lowercase().replace(Regex("[^\\p{L}\\p{N} ]"), "").trim()
+        val counts = blocks.groupingBy { key(it.first()) }.eachCount()
+        return blocks.associate { b -> b.first() to if ((counts[key(b.first())] ?: 0) > 1) "Ρεφρέν" else "Κουπλέ" }
     }
 
     /** Pairs of (start time, text). Lyrics without timing are spread evenly over the part of the song that has chords. */
