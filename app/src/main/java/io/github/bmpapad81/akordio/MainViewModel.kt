@@ -455,6 +455,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
+        // first try Android's installer session (no second window on Android 12+ when it allows it)
+        try {
+            UpdateInstaller.install(app, file)
+            return
+        } catch (e: Exception) {
+            // fall back to the classic install window
+        }
         val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
         app.startActivity(
             android.content.Intent(android.content.Intent.ACTION_VIEW)
