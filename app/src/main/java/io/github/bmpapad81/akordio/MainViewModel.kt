@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.bmpapad81.akordio.analysis.Analyzer
 import io.github.bmpapad81.akordio.audio.AudioDecoder
 import io.github.bmpapad81.akordio.data.Library
+import io.github.bmpapad81.akordio.data.Lyrics
+import io.github.bmpapad81.akordio.data.LyricsRepo
 import io.github.bmpapad81.akordio.data.LibraryStore
 import io.github.bmpapad81.akordio.data.SavedSong
 import io.github.bmpapad81.akordio.data.SongList
@@ -31,6 +33,16 @@ sealed interface Screen {
     data class ListDetail(val listId: String) : Screen
     data class Analyzing(val item: SongItem) : Screen
     data class Player(val song: SavedSong) : Screen
+}
+
+/** Steps of making the chord-sheet PDF with lyrics. */
+sealed interface PdfState {
+    data object Idle : PdfState
+    data class Searching(val song: SavedSong, val transpose: Int) : PdfState
+    data class NotFound(val song: SavedSong, val transpose: Int) : PdfState
+    data class Paste(val song: SavedSong, val transpose: Int) : PdfState
+    /** Ready to draw; [lyrics] is null when the user chose a sheet without words. */
+    data class Ready(val song: SavedSong, val transpose: Int, val lyrics: Lyrics?) : PdfState
 }
 
 data class AnalysisState(
@@ -224,4 +236,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         returnTo = Screen.Home
         refreshRecent()
     }
+
+    // ---------- chord-sheet PDF ----------
+
+    var pdf by mutableStateOf<PdfState>(PdfState.Idle)
+        private set
+    private var pdfJob: Job? = null
+
+    /** Looks for lyrics (LRCLIB, then the video's subtitles); asks for pasted ones if none are found. */
+    fun requestPdf(song: SavedSong, transpose: Int) {
+        LyricsRepo.cached(song.videoId)?.let { pdf = PdfState.Ready(song, transpose, it); return }
+        pdf = PdfState.Searching(song, transpose)
+        pdfJob?.cancel()
+        pdfJob = viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { LyricsRepo.find(song) }
+            if (pdf !is PdfState.Searching) return@launch
+            pdf = if (found != null) PdfState.Ready(song, transpose, found) else PdfState.NotFound(song, transpose)
+        }
+    }
+
+    /** "Φύλλο με δικούς μου στίχους": straight to the paste box. */
+    fun pastePdf(song: SavedSong, transpose: Int) { pdfJob?.cancel(); pdf = PdfState.Paste(song, transpose) }
+
+    fun pdfShowPaste() {
+        when (val s = pdf) {
+            is PdfState.NotFound -> pdf = PdfState.Paste(s.song, s.transpose)
+            is PdfState.Searching -> { pdfJob?.cancel(); pdf = PdfState.Paste(s.song, s.transpose) }
+            else -> {}
+        }
+    }
+
+    fun pdfWithPasted(text: String) {
+        val s = pdf as? PdfState.Paste ?: return
+        val lyrics = LyricsRepo.fromPasted(text)
+        if (lyrics != null) LyricsRepo.remember(s.song.videoId, lyrics)
+        pdf = PdfState.Ready(s.song, s.transpose, lyrics)
+    }
+
+    fun pdfWithoutLyrics() {
+        pdfJob?.cancel()
+        pdf = when (val s = pdf) {
+            is PdfState.Searching -> PdfState.Ready(s.song, s.transpose, null)
+            is PdfState.NotFound -> PdfState.Ready(s.song, s.transpose, null)
+            is PdfState.Paste -> PdfState.Ready(s.song, s.transpose, null)
+            else -> PdfState.Idle
+        }
+    }
+
+    fun pdfDone() { pdfJob?.cancel(); pdf = PdfState.Idle }
 }
