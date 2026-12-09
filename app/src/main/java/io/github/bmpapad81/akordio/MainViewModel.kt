@@ -8,7 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bmpapad81.akordio.analysis.Analyzer
 import io.github.bmpapad81.akordio.audio.AudioDecoder
+import io.github.bmpapad81.akordio.data.Library
+import io.github.bmpapad81.akordio.data.LibraryStore
 import io.github.bmpapad81.akordio.data.SavedSong
+import io.github.bmpapad81.akordio.data.SongList
 import io.github.bmpapad81.akordio.data.SongItem
 import io.github.bmpapad81.akordio.data.SongStore
 import io.github.bmpapad81.akordio.data.YouTubeRepo
@@ -20,8 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class Tab { Home, Library, Tools }
+
 sealed interface Screen {
+    /** The three main tabs, chosen with the bottom bar. */
     data object Home : Screen
+    data class ListDetail(val listId: String) : Screen
     data class Analyzing(val item: SongItem) : Screen
     data class Player(val song: SavedSong) : Screen
 }
@@ -38,6 +45,15 @@ data class AnalysisState(
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SongStore(app)
+    private val libStore = LibraryStore(app)
+
+    var tab by mutableStateOf(Tab.Home)
+    var library by mutableStateOf(Library())
+        private set
+    /** Every analysed song on the phone, newest first. */
+    var allSongs by mutableStateOf<List<SavedSong>>(emptyList())
+        private set
+    private var returnTo: Screen = Screen.Home
 
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
@@ -62,8 +78,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshRecent() {
         viewModelScope.launch {
-            recent = withContext(Dispatchers.IO) { store.recent() }
+            val (songs, lib) = withContext(Dispatchers.IO) { store.recent(10_000) to libStore.load() }
+            allSongs = songs
+            recent = songs.take(30)
+            library = lib
         }
+    }
+
+    fun song(id: String): SavedSong? = allSongs.firstOrNull { it.videoId == id }
+
+    private fun updateLibrary(change: (Library) -> Library) {
+        val next = change(library)
+        library = next
+        viewModelScope.launch(Dispatchers.IO) { libStore.save(next) }
+    }
+
+    fun isFavorite(id: String) = id in library.favorites
+
+    fun toggleFavorite(id: String) = updateLibrary { lib ->
+        lib.copy(favorites = if (id in lib.favorites) lib.favorites - id else listOf(id) + lib.favorites)
+    }
+
+    fun createList(name: String, firstSong: String? = null) = updateLibrary { lib ->
+        lib.copy(lists = lib.lists + SongList(LibraryStore.newId(), name, listOfNotNull(firstSong)))
+    }
+
+    fun addToList(listId: String, songId: String) = updateLibrary { lib ->
+        lib.copy(lists = lib.lists.map { if (it.id == listId && songId !in it.videoIds) it.copy(videoIds = it.videoIds + songId) else it })
+    }
+
+    fun removeFromList(listId: String, songId: String) = updateLibrary { lib ->
+        lib.copy(lists = lib.lists.map { if (it.id == listId) it.copy(videoIds = it.videoIds - songId) else it })
+    }
+
+    fun deleteList(listId: String) {
+        updateLibrary { lib -> lib.copy(lists = lib.lists.filterNot { it.id == listId }) }
+        if ((screen as? Screen.ListDetail)?.listId == listId) screen = Screen.Home
+    }
+
+    fun openList(listId: String) {
+        screen = Screen.ListDetail(listId)
     }
 
     fun search() {
@@ -100,6 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSaved(song: SavedSong) {
+        returnTo = screen as? Screen.ListDetail ?: Screen.Home
         screen = Screen.Player(song)
     }
 
@@ -165,7 +220,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun back() {
         job?.cancel()
-        screen = Screen.Home
+        screen = if (screen is Screen.Player) returnTo else Screen.Home
+        returnTo = Screen.Home
         refreshRecent()
     }
 }
