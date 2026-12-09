@@ -1,94 +1,139 @@
 package io.github.bmpapad81.akordio.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.music.Music
 
 /**
- * Guitar chord diagram: fret numbers on the left, x/o above the strings,
- * and a dot with the finger number (1 index … 4 little) where each finger presses.
+ * Guitar chord diagram in the classic layout: strings top to bottom, the first fret number
+ * on the left, ○/× above the strings, dark dots with the finger number, and a barre drawn
+ * as one bar across the strings with "1" at its ends. The chord name sits under it.
  */
 @Composable
-fun ChordDiagram(chord: String, dot: Color, dotText: Color, cell: Dp = 16.dp, rowH: Dp = 20.dp) {
+fun ChordDiagram(
+    chord: String,
+    ink: Color,
+    inkText: Color,
+    nameColor: Color,
+    width: Dp = 84.dp,
+) {
     val p = LocalPalette.current
+    val measurer = rememberTextMeasurer()
     val shape = Music.shape(chord)
-    if (shape == null) {
-        Box(Modifier.size(cell * 6 + 11.dp, rowH * 4 + 16.dp), contentAlignment = Alignment.Center) {
-            Text("—", color = p.muted)
+    val height = width * 1.05f
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(width, height)) {
+            if (shape == null) return@Canvas
+            drawDiagram(shape.frets, shape.fingers, shape.baseFret, shape.barreFret(), measurer, ink, inkText, p.string, p.muted)
         }
-        return
+        Text(
+            chord.replace("#", "♯"),
+            color = nameColor,
+            fontSize = (width.value / 5.2f).sp,
+            fontWeight = FontWeight.Medium
+        )
     }
-    val base = shape.baseFret
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Column(Modifier.width(8.dp)) {
-            Box(Modifier.height(16.dp))
-            for (f in base until base + 4) {
-                Box(Modifier.height(rowH), contentAlignment = Alignment.CenterEnd) {
-                    Text("$f", color = p.muted, fontSize = 10.sp, textAlign = TextAlign.End)
-                }
-            }
+}
+
+private fun DrawScope.drawDiagram(
+    frets: IntArray,
+    fingers: IntArray,
+    base: Int,
+    barre: Int?,
+    measurer: TextMeasurer,
+    ink: Color,
+    inkText: Color,
+    line: Color,
+    muted: Color,
+) {
+    val w = size.width
+    val h = size.height
+    val left = w * 0.18f
+    val right = w * 0.96f
+    val top = h * 0.17f
+    val bottom = h * 0.98f
+    val sx = (right - left) / 5f
+    val rows = 4
+    val sy = (bottom - top) / rows
+    val r = minOf(sx, sy) * 0.42f
+    val thin = 1.2.dp.toPx()
+
+    // frets and the nut
+    for (i in 0..rows) {
+        val y = top + i * sy
+        drawLine(line, Offset(left, y), Offset(right, y), if (i == 0 && base == 1) 3.dp.toPx() else thin)
+    }
+    // strings
+    for (s in 0 until 6) {
+        val x = left + s * sx
+        drawLine(line, Offset(x, top), Offset(x, bottom), thin)
+    }
+    // first fret number on the left
+    val fretStyle = TextStyle(color = muted, fontSize = (sy / 2.4f).toSp())
+    val label = measurer.measure("$base", fretStyle)
+    drawText(label, topLeft = Offset(left - label.size.width - 4.dp.toPx(), top + sy / 2 - label.size.height / 2))
+
+    // open and muted strings above the nut
+    val markR = r * 0.75f
+    for (s in 0 until 6) {
+        val x = left + s * sx
+        val y = top - markR - 3.dp.toPx()
+        if (frets[s] == 0) {
+            drawCircle(ink, markR, Offset(x, y), style = Stroke(1.4.dp.toPx()))
+        } else if (frets[s] < 0) {
+            val d = markR * 0.8f
+            drawLine(ink, Offset(x - d, y - d), Offset(x + d, y + d), 1.4.dp.toPx())
+            drawLine(ink, Offset(x - d, y + d), Offset(x + d, y - d), 1.4.dp.toPx())
         }
-        Column {
-            Row(Modifier.height(12.dp)) {
-                for (s in 0 until 6) {
-                    val v = shape.frets[s]
-                    Box(Modifier.width(cell), contentAlignment = Alignment.Center) {
-                        Text(if (v < 0) "×" else if (v == 0) "○" else "", color = p.muted, fontSize = 10.sp, lineHeight = 12.sp)
-                    }
-                }
-            }
-            val nutHeight = if (base == 1) 4.dp else 1.5.dp
-            Box(Modifier.width(cell * 6).height(nutHeight).background(if (base == 1) p.nut else p.string))
-            for (r in 0 until 4) {
-                val fret = base + r
-                Row(Modifier.height(rowH)) {
-                    for (s in 0 until 6) {
-                        Box(
-                            Modifier
-                                .width(cell)
-                                .height(rowH)
-                                .drawBehind {
-                                    val x = size.width / 2
-                                    drawLine(p.string, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx())
-                                    drawLine(p.string, Offset(0f, size.height), Offset(size.width, size.height), 1.5.dp.toPx())
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (shape.frets[s] == fret) {
-                                Box(
-                                    Modifier.size(cell - 1.dp).clip(CircleShape).background(dot),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    val finger = shape.fingers[s]
-                                    if (finger > 0) {
-                                        Text("$finger", color = dotText, fontSize = 10.sp, fontWeight = FontWeight.Black, lineHeight = 10.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    }
+
+    val numStyle = TextStyle(color = inkText, fontSize = (r * 1.25f).toSp(), fontWeight = FontWeight.Bold)
+    fun number(text: String, c: Offset) {
+        val m = measurer.measure(text, numStyle)
+        drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
+    }
+
+    // barre: one bar across the strings pressed by finger 1 at the barre fret
+    val barreStrings = if (barre != null) frets.indices.filter { frets[it] == barre && fingers[it] == 1 } else emptyList()
+    if (barre != null && barreStrings.size >= 2) {
+        val first = barreStrings.min()
+        val last = barreStrings.max()
+        val y = top + (barre - base + 0.5f) * sy
+        val x0 = left + first * sx
+        val x1 = left + last * sx
+        drawRoundRect(ink, Offset(x0 - r, y - r), Size(x1 - x0 + 2 * r, 2 * r), CornerRadius(r, r))
+        number("1", Offset(x0, y))
+        number("1", Offset(x1, y))
+    }
+
+    // finger dots
+    for (s in 0 until 6) {
+        val f = frets[s]
+        if (f <= 0) continue
+        if (barre != null && s in barreStrings) continue
+        val row = f - base
+        if (row !in 0 until rows) continue
+        val c = Offset(left + s * sx, top + (row + 0.5f) * sy)
+        drawCircle(ink, r, c)
+        if (fingers[s] > 0) number("${fingers[s]}", c)
     }
 }
