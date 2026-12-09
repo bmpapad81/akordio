@@ -1,6 +1,12 @@
 package io.github.bmpapad81.akordio.ui
 
 import android.view.WindowManager
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -189,25 +195,23 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
         }
 
         // beats
-        Box(Modifier.fillMaxWidth().height(152.dp)) {
+        Box(Modifier.fillMaxWidth().height(if (stripView) 72.dp else 152.dp)) {
             if (stripView) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (k in -1..6) {
+                            val i = max(cur, 0) + k
+                            val barStart = i >= 0 && (i + pad) % 4 == 0
+                            Box(Modifier.weight(1f)) { BeatCell(label(i), i, cur, barStart, square = true) }
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Spacer(Modifier.weight(1f))
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Text("▼", color = p.accent, fontSize = 12.sp)
+                            Box(Modifier.size(width = 24.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
                         }
-                        Spacer(Modifier.weight(5f))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (k in -1..5) {
-                            val i = max(cur, 0) + k
-                            val barStart = i >= 0 && (i + pad) % 4 == 0
-                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                BeatCell(label(i), i, cur, barStart, 72)
-                                Text(if (i in 0 until n) "${(i + pad) % 4 + 1}" else "", color = p.muted, fontSize = 11.sp)
-                            }
-                        }
+                        Spacer(Modifier.weight(6f))
                     }
                 }
             } else {
@@ -219,7 +223,7 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
                             Text("${r + 1}", color = p.dim, fontSize = 11.sp, modifier = Modifier.width(22.dp))
                             for (c in 0 until 4) {
                                 val i = r * 4 + c - pad
-                                Box(Modifier.weight(1f)) { BeatCell(label(i), i, cur, false, 34) }
+                                Box(Modifier.weight(1f)) { BeatCell(label(i), i, cur, false, square = false) }
                             }
                         }
                     }
@@ -227,29 +231,38 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
             }
         }
 
-        // next three chords with fingers and frets
-        val upcoming = upcomingChords(::chordAt, max(cur, 0), n)
+        // chord diagrams of the song, in order; the one playing now is bigger and coloured
+        val changes = remember(song.videoId, transpose) { chordChanges(::chordAt, n) }
+        val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
+        val diagState = rememberLazyListState()
+        LaunchedEffect(curChange) { if (changes.isNotEmpty()) diagState.animateScrollToItem(max(0, curChange - 1)) }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(vertical = 10.dp, horizontal = 6.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                upcoming.forEachIndexed { idx, c ->
-                    val (tag, color, numColor) = when (idx) {
-                        0 -> Triple("ΤΩΡΑ", p.accent, p.onAccent)
-                        1 -> Triple("ΜΕΤΑ", p.text, p.bg)
-                        else -> Triple("ΜΕΤΑ ΑΠΟ ΑΥΤΗ", p.muted, p.bg)
+            LazyRow(
+                state = diagState,
+                modifier = Modifier.fillMaxWidth().height(150.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                itemsIndexed(changes) { idx, change ->
+                    val now0 = idx == curChange
+                    val w by animateDpAsState(if (now0) 100.dp else 78.dp, label = "diagram")
+                    val ink = when {
+                        now0 -> p.accent
+                        idx < curChange -> p.dim
+                        else -> p.text
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(tag, color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(c, color = color, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                        ChordDiagram(c, color, numColor)
-                        Text(Music.shape(c)?.positionText ?: "", color = p.muted, fontSize = 11.sp)
-                    }
+                    ChordDiagram(change.second, ink, if (now0) p.onAccent else p.bg, if (now0) p.accent else p.text, width = w)
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text("Δάχτυλα: 1 δείκτης · 2 μέσος · 3 παράμεσος · 4 μικρό", color = p.muted, fontSize = 11.sp)
+            val nowShape = changes.getOrNull(curChange)?.let { Music.shape(it.second) }
+            Text(
+                listOfNotNull(nowShape?.positionText, "Δάχτυλα: 1 δείκτης · 2 μέσος · 3 παράμεσος · 4 μικρό").joinToString("  ·  "),
+                color = p.muted, fontSize = 11.sp
+            )
         }
 
         // tools
@@ -297,30 +310,41 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
             )
         }
 
-        // play / pause and progress
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(52.dp).clip(RoundedCornerShape(26.dp)).background(p.accent)
-                    .clickable { if (isPlaying) player?.pause() else player?.play() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(if (isPlaying) "❚❚" else "▶", color = p.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        // play / pause, jump back and forward, and a bar you can drag to any point
+        val total = max(1f, song.durationSec.toFloat())
+        var dragging by remember { mutableStateOf<Float?>(null) }
+        Column {
+            Slider(
+                value = (dragging ?: (now / total)).coerceIn(0f, 1f),
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    dragging?.let { f ->
+                        val t = f * total
+                        player?.seekTo(t)
+                        clock.sync(t)
+                    }
+                    dragging = null
+                },
+                colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.line),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row {
+                Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Text(formatTime(total), color = p.muted, fontSize = 12.sp)
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                val total = max(1f, song.durationSec.toFloat())
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.line)) {
-                    Box(
-                        Modifier.fillMaxWidth((now / total).coerceIn(0f, 1f)).height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)).background(p.accent)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Row {
-                    Text(formatTime(now), color = p.muted, fontSize = 12.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(formatTime(total), color = p.muted, fontSize = 12.sp)
-                }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            RoundButton("−10″", p.panel, p.text) {
+                val t = max(0f, now - 10f); player?.seekTo(t); clock.sync(t)
+            }
+            Spacer(Modifier.width(24.dp))
+            RoundButton(if (isPlaying) "❚❚" else "▶", p.accent, p.onAccent, big = true) {
+                if (isPlaying) player?.pause() else player?.play()
+            }
+            Spacer(Modifier.width(24.dp))
+            RoundButton("+10″", p.panel, p.text) {
+                val t = minOf(total, now + 10f); player?.seekTo(t); clock.sync(t)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -339,15 +363,13 @@ private fun currentBeat(beats: List<Float>, t: Float): Int {
     return ans
 }
 
-private fun upcomingChords(chordAt: (Int) -> String, from: Int, n: Int): List<String> {
-    val out = ArrayList<String>()
-    var i = from
-    while (out.size < 3 && i < n) {
+/** (first beat, chord) for every chord change in the song, skipping silence. */
+private fun chordChanges(chordAt: (Int) -> String, n: Int): List<Pair<Int, String>> {
+    val out = ArrayList<Pair<Int, String>>()
+    for (i in 0 until n) {
         val c = chordAt(i)
-        if (c != "N" && c != out.lastOrNull()) out.add(c)
-        i++
+        if (c != "N" && c != out.lastOrNull()?.second) out.add(i to c)
     }
-    if (out.isEmpty()) out.add("N")
     return out
 }
 
@@ -368,7 +390,7 @@ private fun Segment(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BeatCell(label: String, i: Int, cur: Int, barStart: Boolean, heightDp: Int) {
+private fun BeatCell(label: String, i: Int, cur: Int, barStart: Boolean, square: Boolean) {
     val p = LocalPalette.current
     val isCur = i == cur
     val past = i < cur
@@ -383,17 +405,34 @@ private fun BeatCell(label: String, i: Int, cur: Int, barStart: Boolean, heightD
         label == "·" -> p.string
         else -> p.text
     }
+    val shape = RoundedCornerShape(6.dp)
     Box(
         Modifier
             .fillMaxWidth()
-            .height(heightDp.dp)
-            .graphicsLayer { if (isCur) { scaleX = 1.06f; scaleY = 1.06f } }
-            .clip(RoundedCornerShape(8.dp))
+            .then(if (square) Modifier.aspectRatio(1f) else Modifier.height(34.dp))
+            .clip(shape)
             .background(bg)
-            .border(if (barStart) 2.dp else 1.dp, if (barStart) p.dim else p.line, RoundedCornerShape(8.dp)),
+            .border(if (barStart) 2.dp else 1.dp, if (barStart) p.dim else p.line, shape),
+        contentAlignment = if (square) Alignment.TopStart else Alignment.Center
+    ) {
+        Text(
+            if (square && label == "·") "" else label,
+            color = fg,
+            fontSize = if (square) 14.sp else 17.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = if (square) Modifier.padding(start = 5.dp, top = 3.dp) else Modifier
+        )
+    }
+}
+
+@Composable
+private fun RoundButton(text: String, bg: Color, fg: Color, big: Boolean = false, onClick: () -> Unit) {
+    val size = if (big) 60.dp else 48.dp
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size / 2)).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = fg, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = fg, fontSize = if (big) 20.sp else 13.sp, fontWeight = FontWeight.Black)
     }
 }
 

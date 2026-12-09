@@ -25,13 +25,13 @@ class ChordShape(
             return if (lo == hi) "Τάστο $lo" else "Τάστα $lo–$hi"
         }
 
-    /** Fret of a barre (same finger 1 on 3+ strings at the lowest pressed fret), or null. */
+    /** Fret of a barre (finger 1 on 2+ strings at the lowest pressed fret), or null. */
     fun barreFret(): Int? {
         val pressed = frets.filter { it > 0 }
         if (pressed.isEmpty()) return null
         val lo = pressed.min()
         val count = frets.indices.count { frets[it] == lo && fingers[it] == 1 }
-        return if (count >= 3) lo else null
+        return if (count >= 2) lo else null
     }
 }
 
