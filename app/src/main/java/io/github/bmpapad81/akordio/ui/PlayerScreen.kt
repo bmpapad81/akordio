@@ -1,6 +1,12 @@
 package io.github.bmpapad81.akordio.ui
 
 import android.view.WindowManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import io.github.bmpapad81.akordio.data.SongList
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyRow
@@ -84,7 +90,17 @@ private val RATES = listOf(
 )
 
 @Composable
-fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
+fun PlayerScreen(
+    song: SavedSong,
+    onBack: () -> Unit,
+    onReanalyze: () -> Unit,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    lists: List<SongList> = emptyList(),
+    onAddToList: (String) -> Unit = {},
+    onCreateListAndAdd: (String) -> Unit = {},
+    onExportPdf: (Int) -> Unit = {},
+) {
     val p = LocalPalette.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
@@ -98,6 +114,8 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
     var isPlaying by remember { mutableStateOf(false) }
     val clock = remember { PlayClock() }
     var now by remember { mutableFloatStateOf(0f) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var listDialog by remember { mutableStateOf(false) }
 
     // keep the screen on while playing along
     DisposableEffect(Unit) {
@@ -141,12 +159,28 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
                 Text("${song.artist} · ${Music.keyNameGreek(key)}", color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                "↻", color = p.muted, fontSize = 20.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onReanalyze).padding(8.dp)
+                if (isFavorite) "♥" else "♡", color = if (isFavorite) p.accent else p.muted, fontSize = 22.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggleFavorite).padding(8.dp)
             )
+            Box {
+                Text(
+                    "⋮", color = p.muted, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Πρόσθεσε σε λίστα") }, onClick = { menuOpen = false; listDialog = true })
+                    DropdownMenuItem(text = { Text("Φύλλο συγχορδιών (PDF)") }, onClick = { menuOpen = false; onExportPdf(transpose) })
+                    DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = { menuOpen = false; onReanalyze() })
+                }
+            }
+        }
+        if (listDialog) {
+            AddToListDialog(lists, onDismiss = { listDialog = false }, onPick = { onAddToList(it); listDialog = false },
+                onCreate = { onCreateListAndAdd(it); listDialog = false })
         }
 
-        // official YouTube player (with its ads)
+        // official YouTube player (with its ads), a little smaller so the chords get more room
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { ctx ->
                 YouTubePlayerView(ctx).apply {
@@ -177,8 +211,9 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
                 lifecycle.removeObserver(view)
                 view.release()
             },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
+            modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
         )
+        }
 
         // view switch + position
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -242,14 +277,14 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
         ) {
             LazyRow(
                 state = diagState,
-                modifier = Modifier.fillMaxWidth().height(150.dp),
+                modifier = Modifier.fillMaxWidth().height(184.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
                 itemsIndexed(changes) { idx, change ->
                     val now0 = idx == curChange
-                    val w by animateDpAsState(if (now0) 100.dp else 78.dp, label = "diagram")
+                    val w by animateDpAsState(if (now0) 128.dp else if (idx < curChange) 90.dp else 104.dp, label = "diagram")
                     val ink = when {
                         now0 -> p.accent
                         idx < curChange -> p.dim
@@ -451,4 +486,42 @@ private fun Tool(title: String, modifier: Modifier, content: @Composable () -> U
         Text(title, color = p.muted, fontSize = 11.sp)
         content()
     }
+}
+
+
+@Composable
+private fun AddToListDialog(
+    lists: List<SongList>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    val p = LocalPalette.current
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.panel,
+        title = { Text("Πρόσθεσε σε λίστα", color = p.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                lists.forEach { l ->
+                    Text(
+                        "${l.name}  ·  ${l.videoIds.size}", color = p.text, fontSize = 16.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(l.id) }
+                            .padding(vertical = 10.dp, horizontal = 6.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Νέα λίστα", color = p.muted, fontSize = 13.sp)
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                    placeholder = { Text("π.χ. Πρόβα Σαββάτου") })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (name.isNotBlank()) onCreate(name.trim()) }, enabled = name.isNotBlank()) {
+                Text("Δημιουργία", color = p.accent)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Άκυρο", color = p.muted) } },
+    )
 }
