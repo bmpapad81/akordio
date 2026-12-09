@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
             AkordioTheme(vm.settings) {
                 val p = LocalPalette.current
                 var splash by remember { mutableStateOf(firstStart) }
-                LaunchedEffect(Unit) { delay(1300); splash = false }
+                LaunchedEffect(Unit) { delay(2000); splash = false }
                 Box(
                     Modifier
                         .fillMaxSize()

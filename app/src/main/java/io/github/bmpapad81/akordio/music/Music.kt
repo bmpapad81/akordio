@@ -36,12 +36,12 @@ class ChordShape(
 }
 
 /** Instruments the chord diagrams can be drawn for. Tunings are MIDI notes, lowest string first. */
-enum class Instrument(val label: String, val tuning: IntArray, val stringNames: List<String>) {
-    Guitar("Κιθάρα", intArrayOf(40, 45, 50, 55, 59, 64), listOf("E", "A", "D", "G", "B", "e")),
-    Ukulele("Ουκουλέλε", intArrayOf(67, 60, 64, 69), listOf("G", "C", "E", "A")),
-    Bouzouki4("Μπουζούκι τετράχορδο", intArrayOf(48, 53, 57, 62), listOf("C", "F", "A", "D")),
-    Bouzouki3("Μπουζούκι τρίχορδο", intArrayOf(50, 57, 62), listOf("D", "A", "D")),
-    Piano("Πιάνο", intArrayOf(), emptyList()),
+enum class Instrument(val label: String, val short: String, val tuning: IntArray, val stringNames: List<String>) {
+    Guitar("Κιθάρα", "Κιθάρα", intArrayOf(40, 45, 50, 55, 59, 64), listOf("E", "A", "D", "G", "B", "e")),
+    Ukulele("Ουκουλέλε", "Ουκουλέλε", intArrayOf(67, 60, 64, 69), listOf("G", "C", "E", "A")),
+    Bouzouki4("Μπουζούκι 4χορδο", "4χορδο", intArrayOf(48, 53, 57, 62), listOf("C", "F", "A", "D")),
+    Bouzouki3("Μπουζούκι 3χορδο", "3χορδο", intArrayOf(50, 57, 62), listOf("D", "A", "D")),
+    Piano("Πιάνο", "Πιάνο", intArrayOf(), emptyList()),
 }
 
 object Music {

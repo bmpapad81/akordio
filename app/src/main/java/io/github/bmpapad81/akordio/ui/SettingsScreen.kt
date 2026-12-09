@@ -138,7 +138,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
                 Text("Τα διαγράμματα αλλάζουν παντού: ταινία, μεγάλα διαγράμματα, PDF.", color = p.muted, fontSize = 12.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Instrument.entries.forEach { ins ->
-                        Chip(ins.label, s.instrument == ins, small = true) { vm.updateSettings { it.copy(instrument = ins) } }
+                        Chip(ins.short, s.instrument == ins, small = true) { vm.updateSettings { it.copy(instrument = ins) } }
                     }
                 }
             }

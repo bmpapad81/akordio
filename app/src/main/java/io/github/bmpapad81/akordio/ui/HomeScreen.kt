@@ -50,10 +50,17 @@ fun HomeScreen(vm: MainViewModel) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // the app icon, the same as on the phone's home screen and the start screen
             Box(
-                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(p.accent),
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(androidx.compose.ui.graphics.Color(0xFF0F766E)),
                 contentAlignment = Alignment.Center
-            ) { Text("♪", color = p.onAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(io.github.bmpapad81.akordio.R.drawable.ic_launcher_foreground),
+                    contentDescription = "Akordio",
+                    modifier = Modifier.size(49.dp),
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Text("Akordio", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Black)
         }
