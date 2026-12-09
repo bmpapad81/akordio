@@ -1,41 +1,84 @@
 package io.github.bmpapad81.akordio
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.bmpapad81.akordio.ui.AUTHOR
 import io.github.bmpapad81.akordio.ui.AkordioTheme
 import io.github.bmpapad81.akordio.ui.AnalysisScreen
+import io.github.bmpapad81.akordio.ui.BottomBar
 import io.github.bmpapad81.akordio.ui.HomeScreen
-import io.github.bmpapad81.akordio.ui.LocalPalette
-import io.github.bmpapad81.akordio.ui.PlayerScreen
 import io.github.bmpapad81.akordio.ui.LibraryScreen
 import io.github.bmpapad81.akordio.ui.ListDetailScreen
-import io.github.bmpapad81.akordio.ui.ToolsScreen
-import io.github.bmpapad81.akordio.ui.BottomBar
-import androidx.compose.foundation.layout.Column
+import io.github.bmpapad81.akordio.ui.LocalPalette
 import io.github.bmpapad81.akordio.ui.PdfDialogs
 import io.github.bmpapad81.akordio.ui.PdfPreviewScreen
+import io.github.bmpapad81.akordio.ui.PlayerScreen
 import io.github.bmpapad81.akordio.ui.SettingsScreen
+import io.github.bmpapad81.akordio.ui.SplashScreen
+import io.github.bmpapad81.akordio.ui.ToolsScreen
+import io.github.bmpapad81.akordio.ui.UpdateDialogs
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        vm.checkForUpdates()
+        vm.checkBackupReminder()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleShare(intent)
+        handleIntent(intent)
+        val firstStart = savedInstanceState == null
+        if (firstStart) {
+            if (Build.VERSION.SDK_INT >= 33 && !Notify.allowed(this) &&
+                getSharedPreferences("settings", MODE_PRIVATE).getBoolean("askedNotifications", false).not()
+            ) {
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply()
+                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                vm.checkForUpdates()
+                vm.checkBackupReminder()
+            }
+        }
         setContent {
-            AkordioTheme(vm.settings.theme) {
+            AkordioTheme(vm.settings) {
                 val p = LocalPalette.current
+                var splash by remember { mutableStateOf(firstStart) }
+                LaunchedEffect(Unit) { delay(1300); splash = false }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -52,6 +95,16 @@ class MainActivity : ComponentActivity() {
                                     Tab.Settings -> SettingsScreen(vm)
                                 }
                             }
+                            if (vm.tab == Tab.Home) {
+                                Text(
+                                    buildAnnotatedString {
+                                        append("Φτιαγμένο από ")
+                                        withStyle(SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(AUTHOR) }
+                                    },
+                                    color = p.dim, fontSize = 12.sp, textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                                )
+                            }
                             BottomBar(vm.tab) { vm.tab = it }
                         }
                         is Screen.ListDetail -> {
@@ -65,24 +118,40 @@ class MainActivity : ComponentActivity() {
                         is Screen.Player -> {
                             BackHandler { vm.back() }
                             val id = s.song.videoId
+                            val covered = vm.preview != null || vm.settingsOverlay
                             PlayerScreen(
                                 s.song,
                                 onBack = vm::back,
-                                onReanalyze = { vm.reanalyze(s.song) },
+                                onReanalyze = { keep -> vm.reanalyze(s.song, keep) },
                                 isFavorite = vm.isFavorite(id),
                                 onToggleFavorite = { vm.toggleFavorite(id) },
                                 lists = vm.library.lists,
                                 onAddToList = { vm.addToList(it, id) },
                                 onCreateListAndAdd = { vm.createList(it, id) },
-                                onExportPdf = { t -> vm.requestPdf(s.song, t) },
+                                onExportPdf = { t, c -> vm.requestPdf(s.song, t, c) },
+                                onSaveChords = { vm.saveChords(s.song, it) },
+                                onResetEdits = { vm.resetEdits(s.song) },
+                                settings = vm.settings,
+                                onSettings = vm::updateSettings,
+                                onOpenAllSettings = { vm.settingsOverlay = true },
+                                keepScreenOn = vm.settings.keepScreenOn && !covered,
                             )
                             PdfDialogs(vm)
                             vm.preview?.let { pv ->
                                 BackHandler { vm.closePreview() }
                                 PdfPreviewScreen(vm, pv)
                             }
+                            if (vm.settingsOverlay) {
+                                BackHandler { vm.settingsOverlay = false }
+                                Box(
+                                    Modifier.fillMaxSize().background(p.bg)
+                                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                                ) { SettingsScreen(vm, onBack = { vm.settingsOverlay = false }) }
+                            }
                         }
                     }
+                    UpdateDialogs(vm)
+                    if (splash) SplashScreen(vm.versionName)
                 }
             }
         }
@@ -90,11 +159,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShare(intent)
+        handleIntent(intent)
     }
 
-    /** "Share" from the YouTube app straight into Akordio. */
-    private fun handleShare(intent: Intent?) {
+    private fun handleIntent(intent: Intent?) {
+        when (intent?.getStringExtra(Notify.EXTRA_OPEN)) {
+            Notify.OPEN_UPDATE -> {
+                vm.updateDialog = true
+                if (vm.update == null) vm.checkForUpdates(manual = true)
+            }
+            Notify.OPEN_BACKUP -> { vm.tab = Tab.Settings }
+        }
+        // "Share" from the YouTube app straight into Akordio
         if (intent?.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val link = Regex("https?://\\S+").find(text)?.value ?: return

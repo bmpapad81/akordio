@@ -61,4 +61,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Akordio ${{ env.VERSION }}
           prerelease: ${{ startsWith(env.VERSION, '0.') }}
+          body_path: release-notes.md
           files: Akordio-*.apk

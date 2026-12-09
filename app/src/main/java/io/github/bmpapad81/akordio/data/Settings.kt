@@ -1,9 +1,19 @@
 package io.github.bmpapad81.akordio.data
 
 import android.content.Context
+import io.github.bmpapad81.akordio.music.Instrument
+import kotlinx.serialization.Serializable
 
-/** 0 = follows the phone, 1 = dark, 2 = light. */
-enum class ThemeMode { System, Dark, Light }
+/** Colour themes. System/Dark/Light/Oled are Papyros; the rest are extra looks. */
+enum class ThemeMode(val label: String, val short: String) {
+    System("Papyros (όπως το κινητό)", "Αυτόματο"),
+    Dark("Papyros σκούρο", "Σκούρο"),
+    Light("Papyros ανοιχτό", "Ανοιχτό"),
+    Oled("Papyros μαύρο (OLED)", "Μαύρο"),
+    MaterialYou("Material You", "Material You"),
+    Aurora("Aurora", "Aurora"),
+    Neon("Νέον", "Νέον"),
+}
 
 enum class Paper(val label: String, val width: Int, val height: Int) {
     A4("A4", 595, 842),
@@ -16,14 +26,41 @@ enum class TextSize(val label: String, val scale: Float) {
     Large("Μεγάλα", 1.2f),
 }
 
+enum class DiagramSize(val label: String, val scale: Float) {
+    Small("Μικρά", 0.85f),
+    Normal("Κανονικά", 1f),
+    Large("Μεγάλα", 1.15f),
+}
+
+/** The four looks for the icons inside the app. */
+enum class IconStyle(val label: String) {
+    Line("Γραμμή"),
+    Filled("Γεμάτο"),
+    Duo("Δίχρωμα"),
+    Music("Μουσικά"),
+}
+
+@Serializable
 data class Settings(
     val theme: ThemeMode = ThemeMode.System,
+    /** Index in the list of accent colours for the Papyros themes (0 = the Papyros green). */
+    val accent: Int = 0,
+    val iconStyle: IconStyle = IconStyle.Line,
+    val instrument: Instrument = Instrument.Guitar,
+    val leftHanded: Boolean = false,
+    val diagramSize: DiagramSize = DiagramSize.Normal,
+    /** Screen stays on while the song screen is open. */
+    val keepScreenOn: Boolean = true,
     val paper: Paper = Paper.A4,
     val textSize: TextSize = TextSize.Normal,
     /** Chord diagrams on the sheet. */
     val diagrams: Boolean = true,
     /** Look for lyrics on the internet when making a sheet. */
     val findLyrics: Boolean = true,
+    /** Look for a new version once a day. */
+    val autoUpdate: Boolean = true,
+    /** Monthly reminder to make a backup. */
+    val backupReminder: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -31,21 +68,54 @@ class SettingsStore(context: Context) {
 
     fun load(): Settings = Settings(
         theme = enumOr(prefs.getString("theme", null), ThemeMode.System),
+        accent = prefs.getInt("accent", 0),
+        iconStyle = enumOr(prefs.getString("iconStyle", null), IconStyle.Line),
+        instrument = enumOr(prefs.getString("instrument", null), Instrument.Guitar),
+        leftHanded = prefs.getBoolean("leftHanded", false),
+        diagramSize = enumOr(prefs.getString("diagramSize", null), DiagramSize.Normal),
+        keepScreenOn = prefs.getBoolean("keepScreenOn", true),
         paper = enumOr(prefs.getString("paper", null), Paper.A4),
         textSize = enumOr(prefs.getString("textSize", null), TextSize.Normal),
         diagrams = prefs.getBoolean("diagrams", true),
         findLyrics = prefs.getBoolean("findLyrics", true),
+        autoUpdate = prefs.getBoolean("autoUpdate", true),
+        backupReminder = prefs.getBoolean("backupReminder", false),
     )
 
     fun save(s: Settings) {
         prefs.edit()
             .putString("theme", s.theme.name)
+            .putInt("accent", s.accent)
+            .putString("iconStyle", s.iconStyle.name)
+            .putString("instrument", s.instrument.name)
+            .putBoolean("leftHanded", s.leftHanded)
+            .putString("diagramSize", s.diagramSize.name)
+            .putBoolean("keepScreenOn", s.keepScreenOn)
             .putString("paper", s.paper.name)
             .putString("textSize", s.textSize.name)
             .putBoolean("diagrams", s.diagrams)
             .putBoolean("findLyrics", s.findLyrics)
+            .putBoolean("autoUpdate", s.autoUpdate)
+            .putBoolean("backupReminder", s.backupReminder)
             .apply()
     }
+
+    var lastUpdateCheck: Long
+        get() = prefs.getLong("lastUpdateCheck", 0L)
+        set(v) = prefs.edit().putLong("lastUpdateCheck", v).apply()
+
+    /** The newest version we already sent a notification about. */
+    var notifiedVersion: String
+        get() = prefs.getString("notifiedVersion", "") ?: ""
+        set(v) = prefs.edit().putString("notifiedVersion", v).apply()
+
+    var lastBackup: Long
+        get() = prefs.getLong("lastBackup", 0L)
+        set(v) = prefs.edit().putLong("lastBackup", v).apply()
+
+    var lastBackupReminder: Long
+        get() = prefs.getLong("lastBackupReminder", 0L)
+        set(v) = prefs.edit().putLong("lastBackupReminder", v).apply()
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         enumValues<E>().firstOrNull { it.name == name } ?: default

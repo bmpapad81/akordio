@@ -64,7 +64,11 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.You
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.toFloat
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import io.github.bmpapad81.akordio.data.SavedSong
+import io.github.bmpapad81.akordio.data.Settings
+import io.github.bmpapad81.akordio.music.Instrument
 import io.github.bmpapad81.akordio.music.Music
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import kotlin.math.max
 
 /** Keeps the video time between the player's updates, so beats light up smoothly. */
@@ -93,19 +97,27 @@ private val RATES = listOf(
 fun PlayerScreen(
     song: SavedSong,
     onBack: () -> Unit,
-    onReanalyze: () -> Unit,
+    onReanalyze: (keepEdits: Boolean) -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     lists: List<SongList> = emptyList(),
     onAddToList: (String) -> Unit = {},
     onCreateListAndAdd: (String) -> Unit = {},
-    onExportPdf: (Int) -> Unit = {},
+    onExportPdf: (transpose: Int, capo: Int) -> Unit = { _, _ -> },
+    onSaveChords: (List<String>) -> Unit = {},
+    onResetEdits: () -> Unit = {},
+    settings: Settings = Settings(),
+    onSettings: ((Settings) -> Settings) -> Unit = {},
+    onOpenAllSettings: () -> Unit = {},
+    keepScreenOn: Boolean = true,
 ) {
     val p = LocalPalette.current
+    val prefs = LocalDiagramPrefs.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activity = LocalActivity.current
 
     var transpose by rememberSaveable(song.videoId) { mutableIntStateOf(0) }
+    var capo by rememberSaveable(song.videoId) { mutableIntStateOf(0) }
     var stripView by rememberSaveable { mutableStateOf(true) }
     var rateIdx by rememberSaveable { mutableIntStateOf(2) }
     var loopA by remember { mutableStateOf<Float?>(null) }
@@ -116,10 +128,16 @@ fun PlayerScreen(
     var now by remember { mutableFloatStateOf(0f) }
     var menuOpen by remember { mutableStateOf(false) }
     var listDialog by remember { mutableStateOf(false) }
+    var quickOpen by remember { mutableStateOf(false) }
+    var keyDialog by remember { mutableStateOf(false) }
+    var editBeat by remember { mutableStateOf<Int?>(null) }
+    var undo by remember { mutableStateOf<List<String>?>(null) }
+    var reanalyzeAsk by remember { mutableStateOf(false) }
 
-    // keep the screen on while playing along
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // keep the screen on while this screen is open (and nothing covers it), if the setting says so
+    DisposableEffect(keepScreenOn) {
+        if (keepScreenOn) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
@@ -130,17 +148,20 @@ fun PlayerScreen(
         val a = loopA; val b = loopB
         if (a != null && b != null && now >= b) player?.seekTo(a)
     }
+    LaunchedEffect(undo) { if (undo != null) { kotlinx.coroutines.delay(8000); undo = null } }
 
+    val shift = transpose - capo
     val beats = song.beats
     val n = beats.size
     val cur = currentBeat(beats, now)
-    fun chordAt(i: Int): String = if (i in 0 until n) Music.transpose(song.chords[i], transpose) else "N"
+    fun chordAt(i: Int): String = if (i in 0 until n) Music.transpose(song.chords[i], shift) else "N"
     fun isChange(i: Int): Boolean = i <= 0 || chordAt(i) != chordAt(i - 1)
     fun label(i: Int): String {
         if (i !in 0 until n) return ""
         val c = chordAt(i)
         return if (isChange(i) || i == cur) (if (c == "N") "–" else c) else "·"
     }
+    val nextChange = (max(cur, 0) + 1 until n).firstOrNull { isChange(it) && chordAt(it) != "N" } ?: -1
 
     val pad = (4 - song.downbeat % 4) % 4
     val rows = (pad + n + 3) / 4
@@ -151,32 +172,56 @@ fun PlayerScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // top bar
+        // top bar: back, title, favourite, quick settings, menu
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", color = p.text, fontSize = 30.sp, modifier = Modifier.clickable(onClick = onBack).padding(end = 12.dp))
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+            Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${song.artist} · ${Music.keyNameGreek(key)}", color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                if (isFavorite) "♥" else "♡", color = if (isFavorite) p.accent else p.muted, fontSize = 22.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggleFavorite).padding(8.dp)
-            )
-            Box {
                 Text(
-                    "⋮", color = p.muted, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { menuOpen = true }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    "${song.artist} · ${Music.keyNameGreek(key)}" + if (capo > 0) " · capo $capo" else "",
+                    color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+            }
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onToggleFavorite).padding(7.dp)) {
+                AppIcon(AppIconName.Heart, if (isFavorite) p.accent else p.muted, 21.dp, filled = isFavorite)
+            }
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { quickOpen = true }.padding(7.dp)) {
+                AppIcon(AppIconName.Settings, p.muted, 20.dp)
+            }
+            Box {
+                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { menuOpen = true }.padding(7.dp)) {
+                    AppIcon(AppIconName.More, p.muted, 20.dp)
+                }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text("Πρόσθεσε σε λίστα") }, onClick = { menuOpen = false; listDialog = true })
-                    DropdownMenuItem(text = { Text("Φύλλο συγχορδιών (PDF)") }, onClick = { menuOpen = false; onExportPdf(transpose) })
-                    DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = { menuOpen = false; onReanalyze() })
+                    DropdownMenuItem(text = { Text("Φύλλο συγχορδιών (PDF)") }, onClick = { menuOpen = false; onExportPdf(transpose, capo) })
+                    DropdownMenuItem(text = { Text("Αλλαγή τόνου") }, onClick = { menuOpen = false; keyDialog = true })
+                    if (song.editCount > 0) {
+                        DropdownMenuItem(text = { Text("Επαναφορά διορθώσεων (${song.editCount})") }, onClick = {
+                            menuOpen = false; undo = song.chords; onResetEdits()
+                        })
+                    }
+                    DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = {
+                        menuOpen = false
+                        if (song.editCount > 0) reanalyzeAsk = true else onReanalyze(false)
+                    })
                 }
             }
         }
         if (listDialog) {
             AddToListDialog(lists, onDismiss = { listDialog = false }, onPick = { onAddToList(it); listDialog = false },
                 onCreate = { onCreateListAndAdd(it); listDialog = false })
+        }
+        if (reanalyzeAsk) {
+            AlertDialog(
+                onDismissRequest = { reanalyzeAsk = false },
+                containerColor = p.panel,
+                title = { Text("Ανάλυση ξανά", color = p.text) },
+                text = { Text("Έχεις διορθώσει ${song.editCount} χτύπους. Να μείνουν οι διορθώσεις σου στη νέα ανάλυση;", color = p.muted) },
+                confirmButton = { TextButton(onClick = { reanalyzeAsk = false; onReanalyze(true) }) { Text("Κράτα τις", color = p.accent) } },
+                dismissButton = { TextButton(onClick = { reanalyzeAsk = false; onReanalyze(false) }) { Text("Σβήσε τις", color = p.muted) } },
+            )
         }
 
         // official YouTube player (with its ads), a little smaller so the chords get more room
@@ -229,7 +274,7 @@ fun PlayerScreen(
             Text("ΜΠΑΡΑ $bar/$rows · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
-        // beats
+        // beats (hold a box to correct its chord)
         Box(Modifier.fillMaxWidth().height(if (stripView) 72.dp else 152.dp)) {
             if (stripView) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -237,14 +282,18 @@ fun PlayerScreen(
                         for (k in -1..6) {
                             val i = max(cur, 0) + k
                             val barStart = i >= 0 && (i + pad) % 4 == 0
-                            Box(Modifier.weight(1f)) { BeatCell(label(i), i, cur, barStart, square = true) }
+                            Box(Modifier.weight(1f)) {
+                                BeatCell(label(i), i, cur, barStart, square = true, next = i == nextChange, edited = song.isEdited(i)) {
+                                    if (i in 0 until n) editBeat = i
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(3.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Spacer(Modifier.weight(1f))
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(width = 24.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
+                            Box(Modifier.size(width = 24.dp, height = 4.dp).accentFill(p, RoundedCornerShape(2.dp)))
                         }
                         Spacer(Modifier.weight(6f))
                     }
@@ -258,18 +307,33 @@ fun PlayerScreen(
                             Text("${r + 1}", color = p.dim, fontSize = 11.sp, modifier = Modifier.width(22.dp))
                             for (c in 0 until 4) {
                                 val i = r * 4 + c - pad
-                                Box(Modifier.weight(1f)) { BeatCell(label(i), i, cur, false, square = false) }
+                                Box(Modifier.weight(1f)) {
+                                    BeatCell(label(i), i, cur, false, square = false, next = i == nextChange, edited = song.isEdited(i)) {
+                                        if (i in 0 until n) editBeat = i
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        undo?.let { previous ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.panel2).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Η συγχορδία άλλαξε", color = p.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Αναίρεση", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onSaveChords(previous); undo = null }.padding(4.dp))
+            }
+        }
 
         // chord diagrams of the song, in order; the one playing now is bigger and coloured
-        val changes = remember(song.videoId, transpose) { chordChanges(::chordAt, n) }
+        val changes = remember(song.chords, shift) { chordChanges(::chordAt, n) }
         val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
         val diagState = rememberLazyListState()
+        val k = prefs.scale
         LaunchedEffect(curChange) { if (changes.isNotEmpty()) diagState.animateScrollToItem(max(0, curChange - 1)) }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(vertical = 10.dp),
@@ -277,25 +341,31 @@ fun PlayerScreen(
         ) {
             LazyRow(
                 state = diagState,
-                modifier = Modifier.fillMaxWidth().height(184.dp),
+                modifier = Modifier.fillMaxWidth().height(184.dp * k),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 contentPadding = PaddingValues(horizontal = 10.dp)
             ) {
                 itemsIndexed(changes) { idx, change ->
                     val now0 = idx == curChange
-                    val w by animateDpAsState(if (now0) 128.dp else if (idx < curChange) 90.dp else 104.dp, label = "diagram")
+                    val w by animateDpAsState((if (now0) 128.dp else if (idx < curChange) 90.dp else 104.dp) * k, label = "diagram")
                     val ink = when {
                         now0 -> p.accent
                         idx < curChange -> p.dim
                         else -> p.text
                     }
-                    ChordDiagram(change.second, ink, if (now0) p.onAccent else p.bg, if (now0) p.accent else p.text, width = w)
+                    val nameColor = when {
+                        now0 -> p.accent
+                        idx == curChange + 1 -> p.next
+                        else -> p.text
+                    }
+                    ChordDiagram(change.second, ink, if (now0) p.onAccent else p.bg, nameColor, width = w)
                 }
             }
-            val nowShape = changes.getOrNull(curChange)?.let { Music.shape(it.second) }
+            val nowShape = changes.getOrNull(curChange)?.let { Music.shape(it.second, prefs.instrument, prefs.leftHanded) }
             Text(
-                listOfNotNull(nowShape?.positionText, "Δάχτυλα: 1 δείκτης · 2 μέσος · 3 παράμεσος · 4 μικρό").joinToString("  ·  "),
+                if (prefs.instrument == Instrument.Piano) "Οι χρωματιστές νότες είναι αυτές που πατάς"
+                else listOfNotNull(nowShape?.positionText, "Δάχτυλα: 1 δείκτης · 2 μέσος · 3 παράμεσος · 4 μικρό").joinToString("  ·  "),
                 color = p.muted, fontSize = 11.sp
             )
         }
@@ -306,14 +376,14 @@ fun PlayerScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("−", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { transpose = (transpose - 1).coerceAtLeast(-11) }.padding(horizontal = 8.dp))
-                    Text(if (transpose > 0) "+$transpose" else "$transpose", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(if (transpose > 0) "+$transpose" else "$transpose", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { keyDialog = true }.padding(horizontal = 2.dp))
                     Text("+", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { transpose = (transpose + 1).coerceAtMost(11) }.padding(horizontal = 8.dp))
                 }
             }
-            Tool("Capo", Modifier.weight(1f)) {
-                val capo = Music.capoFor(transpose)
-                Text(if (capo != null) "${capo}ο" else "Όχι", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Tool("Capo", Modifier.weight(1f).clickable { keyDialog = true }) {
+                Text(if (capo > 0) "${capo}ο" else "Όχι", color = if (capo > 0) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Tool("Ταχύτητα", Modifier.weight(1f).clickable {
                 rateIdx = (rateIdx + 1) % RATES.size
@@ -337,12 +407,6 @@ fun PlayerScreen(
                     color = if (loopA != null) p.accent else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold
                 )
             }
-        }
-        if (transpose > 0 && Music.capoFor(transpose) != null) {
-            Text(
-                "Ή κράτα τα αρχικά σχήματα με capo στο ${Music.capoFor(transpose)}ο τάστο.",
-                color = p.muted, fontSize = 12.sp
-            )
         }
 
         // play / pause, jump back and forward, and a bar you can drag to any point
@@ -370,19 +434,37 @@ fun PlayerScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            RoundButton("−10″", p.panel, p.text) {
+            RoundButton(AppIconName.Replay10) {
                 val t = max(0f, now - 10f); player?.seekTo(t); clock.sync(t)
             }
             Spacer(Modifier.width(24.dp))
-            RoundButton(if (isPlaying) "❚❚" else "▶", p.accent, p.onAccent, big = true) {
+            RoundButton(if (isPlaying) AppIconName.Pause else AppIconName.Play, big = true) {
                 if (isPlaying) player?.pause() else player?.play()
             }
             Spacer(Modifier.width(24.dp))
-            RoundButton("+10″", p.panel, p.text) {
+            RoundButton(AppIconName.Forward10) {
                 val t = minOf(total, now + 10f); player?.seekTo(t); clock.sync(t)
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    editBeat?.let { b ->
+        EditChordSheet(
+            song = song, beat = b, shift = shift,
+            onDismiss = { editBeat = null },
+            onSave = { chords -> undo = song.chords; onSaveChords(chords); editBeat = null },
+        )
+    }
+    if (keyDialog) {
+        KeyDialog(
+            song = song, transpose = transpose, capo = capo, instrument = prefs.instrument,
+            onDismiss = { keyDialog = false },
+            onApply = { t, c -> transpose = t; capo = c; keyDialog = false },
+        )
+    }
+    if (quickOpen) {
+        QuickSettingsSheet(settings, onSettings, onAll = { quickOpen = false; onOpenAllSettings() }, onDismiss = { quickOpen = false })
     }
 }
 
@@ -424,30 +506,35 @@ private fun Segment(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BeatCell(label: String, i: Int, cur: Int, barStart: Boolean, square: Boolean) {
+private fun BeatCell(
+    label: String, i: Int, cur: Int, barStart: Boolean, square: Boolean,
+    next: Boolean = false, edited: Boolean = false, onLongPress: () -> Unit = {},
+) {
     val p = LocalPalette.current
     val isCur = i == cur
     val past = i < cur
-    val bg = when {
-        isCur -> p.accent
-        past -> p.past
-        else -> p.panel
-    }
     val fg = when {
         isCur -> p.onAccent
         past -> p.dim
+        next && p.next != p.text -> p.next
         label == "·" -> p.string
         else -> p.text
     }
     val shape = RoundedCornerShape(6.dp)
+    val borderColor = when {
+        next && p.next != p.text -> p.next
+        barStart -> p.dim
+        else -> p.line
+    }
     Box(
         Modifier
             .fillMaxWidth()
             .then(if (square) Modifier.aspectRatio(1f) else Modifier.height(34.dp))
-            .clip(shape)
-            .background(bg)
-            .border(if (barStart) 2.dp else 1.dp, if (barStart) p.dim else p.line, shape),
+            .then(if (isCur) Modifier.accentFill(p, shape) else Modifier.clip(shape).background(if (past) p.past else p.panel))
+            .border(if (barStart || (next && p.next != p.text)) 2.dp else 1.dp, if (isCur) Color.Transparent else borderColor, shape)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
         contentAlignment = if (square) Alignment.TopStart else Alignment.Center
     ) {
         Text(
@@ -457,17 +544,29 @@ private fun BeatCell(label: String, i: Int, cur: Int, barStart: Boolean, square:
             fontWeight = FontWeight.Bold,
             modifier = if (square) Modifier.padding(start = 5.dp, top = 3.dp) else Modifier
         )
+        if (edited) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(4.dp).size(6.dp).clip(RoundedCornerShape(3.dp)).background(EDITED)
+            )
+        }
     }
 }
 
+/** Mark of a chord the user has corrected. */
+val EDITED = Color(0xFFF0A84B)
+
 @Composable
-private fun RoundButton(text: String, bg: Color, fg: Color, big: Boolean = false, onClick: () -> Unit) {
+private fun RoundButton(icon: AppIconName, big: Boolean = false, onClick: () -> Unit) {
+    val p = LocalPalette.current
     val size = if (big) 60.dp else 48.dp
+    val shape = RoundedCornerShape(size / 2)
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size / 2)).background(bg).clickable(onClick = onClick),
+        Modifier.size(size)
+            .then(if (big) Modifier.accentFill(p, shape) else Modifier.clip(shape).background(p.panel).border(1.dp, p.line, shape))
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = fg, fontSize = if (big) 20.sp else 13.sp, fontWeight = FontWeight.Black)
+        AppIcon(icon, if (big) p.onAccent else p.text, if (big) 26.dp else 24.dp)
     }
 }
 

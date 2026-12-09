@@ -1,21 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Akordio icon A2: guitar pick with a chord diagram; one of the dots is a music note. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- music note -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M46,68 L46,36 L70,31 L70,62" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M39,68 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M63,62 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+    <group android:scaleX="0.7" android:scaleY="0.7" android:pivotX="54" android:pivotY="52">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M54,14c19,0 31,9 31,23 0,19 -17,40 -31,53 -14,-13 -31,-34 -31,-53 0,-14 12,-23 31,-23z" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="3.2" android:pathData="M39,30 L69,30" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M39,38 L69,38" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M39,46 L69,46" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M39,54 L69,54" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M39,62 L69,62" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M39,30 L39,62" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M46.5,30 L46.5,62" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M54,30 L54,62" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M61.5,30 L61.5,62" />
+        <path android:strokeColor="#FF0F766E" android:strokeWidth="1.8" android:pathData="M69,30 L69,62" />
+        <path android:fillColor="#FF0F766E" android:pathData="M42.7,42 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0" />
+        <path android:fillColor="#FF0F766E" android:pathData="M50.2,50 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0" />
+        <!-- the note: head, stem and flag -->
+        <path android:fillColor="#FF0F766E" android:pathData="M55.9,58.5 a5.6,5.6 0 1,0 11.2,0 a5.6,5.6 0 1,0 -11.2,0" />
+        <path android:fillColor="#FF0F766E" android:pathData="M64.4,35 L67.6,35 L67.6,58 L64.4,58 Z" />
+        <path android:fillColor="#FF0F766E" android:pathData="M64.4,35 L75,35 L75,41.5 L64.4,41.5 Z" />
+    </group>
 </vector>

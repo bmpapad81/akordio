@@ -89,7 +89,7 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
         error = null
         try {
             val (f, bmps) = withContext(Dispatchers.IO) {
-                val f = ChordSheetPdf.create(context, pv.song, pv.transpose, pv.lyrics, pv.options)
+                val f = ChordSheetPdf.create(context, pv.song, pv.transpose, pv.capo, pv.lyrics, pv.options)
                 f to render(f)
             }
             file = f
@@ -120,12 +120,12 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
     ) {
         // top bar
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", color = p.text, fontSize = 30.sp, modifier = Modifier.clickable { vm.closePreview() }.padding(horizontal = 10.dp))
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { vm.closePreview() }.padding(8.dp)) { AppIcon(AppIconName.Back, p.text) }
             Column(Modifier.weight(1f)) {
                 Text("Προεπισκόπηση", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 val t = pv.transpose
                 Text(
-                    pv.song.title + if (t != 0) " · τόνος ${if (t > 0) "+" else ""}$t" else "",
+                    pv.song.title + (if (t != 0) " · τόνος ${if (t > 0) "+" else ""}$t" else "") + (if (pv.capo > 0) " · capo ${pv.capo}" else ""),
                     color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -134,12 +134,14 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Δείξε", color = p.muted, fontSize = 12.sp, modifier = Modifier.width(40.dp))
             val o = pv.options
-            Toggle("Στίχοι", o.lyrics && !o.bars && pv.lyrics != null, enabled = pv.lyrics != null) {
-                vm.setPreviewOptions { it.copy(lyrics = !(it.lyrics && !it.bars), bars = false) }
+            val hasLyrics = pv.lyrics != null
+            Toggle("Στίχοι", o.lyrics && hasLyrics, enabled = hasLyrics) {
+                // keep at least one of lyrics / bars
+                vm.setPreviewOptions { it.copy(lyrics = !it.lyrics, bars = if (it.lyrics) true else it.bars) }
             }
             Toggle("Διαγράμματα", o.diagrams) { vm.setPreviewOptions { it.copy(diagrams = !it.diagrams) } }
-            Toggle("Μπάρες", o.bars || pv.lyrics == null || !o.lyrics) {
-                vm.setPreviewOptions { it.copy(bars = !it.bars, lyrics = if (it.bars) true else it.lyrics) }
+            Toggle("Μπάρες", o.bars || !(o.lyrics && hasLyrics)) {
+                vm.setPreviewOptions { if (it.lyrics && hasLyrics) it.copy(bars = !it.bars) else it.copy(bars = true) }
             }
         }
         // the pages
