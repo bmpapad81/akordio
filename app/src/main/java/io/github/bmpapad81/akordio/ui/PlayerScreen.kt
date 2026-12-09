@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.YouTubePlayerCallback
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.toFloat
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import io.github.bmpapad81.akordio.data.SavedSong
@@ -158,10 +159,12 @@ fun PlayerScreen(song: SavedSong, onBack: () -> Unit, onReanalyze: () -> Unit) {
                             clock.rate = playbackRate.toFloat()
                         }
                     })
-                    getYouTubePlayerWhenReady { yp ->
-                        player = yp
-                        yp.cueVideo(song.videoId, 0f)
-                    }
+                    getYouTubePlayerWhenReady(object : YouTubePlayerCallback {
+                        override fun onYouTubePlayer(youTubePlayer: YouTubePlayer) {
+                            player = youTubePlayer
+                            youTubePlayer.cueVideo(song.videoId, 0f)
+                        }
+                    })
                 }
             },
             onRelease = { view ->
