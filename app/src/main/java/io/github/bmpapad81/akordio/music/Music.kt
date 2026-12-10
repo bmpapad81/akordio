@@ -133,6 +133,84 @@ object Music {
     }
 
     private val found = HashMap<String, ChordShape?>()
+    private val voicingCache = HashMap<String, List<ChordShape>>()
+
+    /**
+     * Ways to play the chord, for the ‹ › arrows under the big diagrams: the usual shape first,
+     * then one shape for each other place on the neck, from low to high. Empty for the piano.
+     */
+    fun voicings(chord: String, instrument: Instrument, leftHanded: Boolean = false): List<ChordShape> {
+        if (instrument == Instrument.Piano) return emptyList()
+        val (root, q) = parse(chord) ?: return emptyList()
+        val key = instrument.name + NAMES[root] + q
+        val list = synchronized(voicingCache) { voicingCache.getOrPut(key) { computeVoicings(chord, instrument) } }
+        return if (leftHanded) list.map { ChordShape(it.frets.reversedArray(), it.fingers.reversedArray()) } else list
+    }
+
+    private fun computeVoicings(chord: String, instrument: Instrument): List<ChordShape> {
+        val first = shape(chord, instrument, false) ?: return emptyList()
+        val pcs = pitchClasses(chord) ?: return listOf(first)
+        val firstLo = first.frets.filter { it > 0 }.minOrNull() ?: 0
+        val best = HashMap<Int, Pair<Double, ChordShape>>()
+        candidates(pcs, instrument.tuning, guitar = instrument == Instrument.Guitar) { shape, cost ->
+            val lo = shape.frets.filter { it > 0 }.minOrNull() ?: 0
+            if (lo == firstLo || shape.frets.contentEquals(first.frets)) return@candidates
+            val old = best[lo]
+            if (old == null || cost < old.first) best[lo] = cost to shape
+        }
+        val alts = best.toSortedMap().values.map { it.second }
+        return (listOf(first) + alts).distinctBy { it.frets.toList() }.take(6)
+    }
+
+    /**
+     * Every playable fingering within frets 0–12 (at most a 4-fret stretch, root and third present,
+     * the fifth too on 4+ strings). On the guitar the two lowest strings may be left out, and the
+     * lowest note must be the root.
+     */
+    private fun candidates(pcs: IntArray, tuning: IntArray, guitar: Boolean, emit: (ChordShape, Double) -> Unit) {
+        val n = tuning.size
+        val options = Array(n) { s ->
+            val frets = (0..12).filter { f -> (tuning[s] + f) % 12 in pcs }
+            if (guitar && s < 2) listOf(-1) + frets else frets
+        }
+        val cur = IntArray(n)
+        fun visit(s: Int, lo: Int, hi: Int) {
+            if (s == n) {
+                if (guitar) {
+                    // muted strings only at the bottom: no sounding string below a muted one
+                    if (cur[0] >= 0 && cur[1] < 0) return
+                }
+                val sounding = (0 until n).filter { cur[it] >= 0 }
+                if (sounding.size < if (guitar) 4 else n) return
+                val notes = sounding.map { (tuning[it] + cur[it]) % 12 }.toSet()
+                if (pcs[0] !in notes || pcs[1] !in notes) return
+                if (n >= 4 && pcs[2] !in notes) return
+                val lowest = sounding.minBy { tuning[it] + cur[it] }
+                val rootLow = (tuning[lowest] + cur[lowest]) % 12 == pcs[0]
+                if (guitar && !rootLow) return
+                val pressed = cur.filter { it > 0 }
+                val l = pressed.minOrNull() ?: 0
+                val h = pressed.maxOrNull() ?: 0
+                // open strings only next to the nut, not mixed into shapes high up the neck
+                if (cur.any { it == 0 } && h > 4) return
+                val fingers = fingersFor(cur.map { if (it < 0) 0 else it }.toIntArray()) ?: return
+                for (i in 0 until n) if (cur[i] < 0) fingers[i] = 0
+                // full barre shapes beat thin ones; wide stretches cost the most
+                val cost = (h - l) * 1.5 + pressed.size * 0.2 + (n - sounding.size) * 1.0 +
+                    (if (rootLow) 0.0 else 1.2) + (if (fingers.count { it == 1 } > 1) 0.5 else 0.0)
+                emit(ChordShape(cur.copyOf(), fingers), cost)
+                return
+            }
+            for (f in options[s]) {
+                var nlo = lo; var nhi = hi
+                if (f > 0) { nlo = minOf(lo, f); nhi = maxOf(hi, f) }
+                if (nhi - nlo > 3) continue
+                cur[s] = f
+                visit(s + 1, nlo, nhi)
+            }
+        }
+        visit(0, Int.MAX_VALUE / 2, Int.MIN_VALUE / 2)
+    }
 
     /**
      * Searches every fingering in the first 12 frets and keeps the easiest one that plays the chord:

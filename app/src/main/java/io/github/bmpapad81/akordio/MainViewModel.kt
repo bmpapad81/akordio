@@ -33,6 +33,10 @@ import kotlinx.coroutines.withContext
 
 enum class Tab { Home, Library, Tools, Settings }
 
+/** Puts [v] back at index [i] (or the end), unless it is already there. */
+private fun <T> List<T>.putBack(i: Int, v: T): List<T> =
+    if (v in this) this else toMutableList().apply { add(i.coerceIn(0, size), v) }
+
 sealed interface Screen {
     /** The three main tabs, chosen with the bottom bar. */
     data object Home : Screen
@@ -99,8 +103,79 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (songs, lib) = withContext(Dispatchers.IO) { store.recent(10_000) to libStore.load() }
             allSongs = songs
-            recent = songs.take(30)
             library = lib
+            recomputeRecent()
+        }
+    }
+
+    /** Home "Πρόσφατα": newest songs, without the ones the user took off the list. */
+    private fun recomputeRecent() {
+        val hidden = library.hiddenRecent.toSet()
+        recent = allSongs.filter { it.videoId !in hidden }.take(30)
+    }
+
+    /** A song opened again comes back to "Πρόσφατα". */
+    private fun unhide(videoId: String) {
+        if (videoId in library.hiddenRecent) updateLibrary { it.copy(hiddenRecent = it.hiddenRecent - videoId) }
+    }
+
+    // ---------- removing from Home ----------
+
+    /** The "Αναίρεση" bar on Home after a removal. */
+    class HomeUndo(val message: String, val undo: () -> Unit)
+
+    var homeUndo by mutableStateOf<HomeUndo?>(null)
+        private set
+
+    fun dismissHomeUndo() { homeUndo = null }
+
+    fun undoHome() {
+        homeUndo?.undo?.invoke()
+        homeUndo = null
+    }
+
+    /** Takes a song off "Πρόσφατα" only; it stays on the phone, in favourites, lists and history. */
+    fun hideFromRecent(videoId: String) {
+        updateLibrary { it.copy(hiddenRecent = (it.hiddenRecent + videoId).distinct()) }
+        homeUndo = HomeUndo("Αφαιρέθηκε από τα Πρόσφατα") {
+            updateLibrary { it.copy(hiddenRecent = it.hiddenRecent - videoId) }
+        }
+    }
+
+    /** Empties "Πρόσφατα"; the songs stay in the Library history. */
+    fun clearRecent() {
+        val ids = recent.map { it.videoId }
+        if (ids.isEmpty()) return
+        updateLibrary { it.copy(hiddenRecent = (it.hiddenRecent + ids).distinct()) }
+        homeUndo = HomeUndo("Τα Πρόσφατα άδειασαν") {
+            updateLibrary { it.copy(hiddenRecent = it.hiddenRecent - ids.toSet()) }
+        }
+    }
+
+    /** Deletes a song from the phone: chords, corrections, and its place in favourites and lists. */
+    fun deleteSong(videoId: String) {
+        val song = allSongs.firstOrNull { it.videoId == videoId } ?: return
+        val before = library
+        val favIndex = before.favorites.indexOf(videoId)
+        val listIndex = before.lists.associate { it.id to it.videoIds.indexOf(videoId) }.filterValues { it >= 0 }
+        allSongs = allSongs.filterNot { it.videoId == videoId }
+        updateLibrary { lib ->
+            lib.copy(
+                favorites = lib.favorites - videoId,
+                lists = lib.lists.map { it.copy(videoIds = it.videoIds - videoId) },
+                hiddenRecent = lib.hiddenRecent - videoId,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) { store.delete(videoId) }
+        homeUndo = HomeUndo("Το τραγούδι διαγράφηκε") {
+            viewModelScope.launch(Dispatchers.IO) { store.save(song) }
+            allSongs = (allSongs + song).sortedByDescending { it.savedAt }
+            updateLibrary { lib ->
+                lib.copy(
+                    favorites = if (favIndex >= 0) lib.favorites.putBack(favIndex, videoId) else lib.favorites,
+                    lists = lib.lists.map { l -> listIndex[l.id]?.let { l.copy(videoIds = l.videoIds.putBack(it, videoId)) } ?: l },
+                )
+            }
         }
     }
 
@@ -109,6 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateLibrary(change: (Library) -> Library) {
         val next = change(library)
         library = next
+        recomputeRecent()
         viewModelScope.launch(Dispatchers.IO) { libStore.save(next) }
     }
 
@@ -173,6 +249,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSaved(song: SavedSong) {
+        unhide(song.videoId)
         returnTo = screen as? Screen.ListDetail ?: Screen.Home
         screen = Screen.Player(song)
     }
@@ -181,6 +258,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
             if (saved != null) {
+                unhide(saved.videoId)
                 screen = Screen.Player(saved)
             } else {
                 startAnalysis(item)
@@ -231,6 +309,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { store.save(song) }
                 _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm)
                 withContext(Dispatchers.Main) {
+                    unhide(song.videoId)
                     screen = Screen.Player(song)
                     refreshRecent()
                 }
@@ -524,6 +603,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val lib = if (replace) b.library else Library(
                 favorites = (library.favorites + b.library.favorites).distinct(),
                 lists = library.lists + b.library.lists.filter { l -> library.lists.none { it.id == l.id } },
+                hiddenRecent = library.hiddenRecent,
             )
             updateLibrary { lib }
             if (replace) updateSettings { b.settings }

@@ -162,6 +162,12 @@ fun AkordioTheme(settings: Settings = Settings(), content: @Composable () -> Uni
     }
 }
 
+/**
+ * Ink of the chord playing now in the beat strip and the big diagrams: the text colour on light
+ * themes, a soft grey on dark ones (pure white is too bright there). Theme colours stay as they are.
+ */
+val Palette.playInk: Color get() = if (dark) androidx.compose.ui.graphics.lerp(text, muted, 0.55f) else text
+
 /** Fills with the accent (gradient in Aurora) and adds the Neon glow. */
 fun Modifier.accentFill(p: Palette, shape: Shape): Modifier {
     val glow = if (p.glow) this.shadow(14.dp, shape, ambientColor = p.accent, spotColor = p.accent) else this
