@@ -22,10 +22,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +57,9 @@ import io.github.bmpapad81.akordio.data.SongItem
 fun HomeScreen(vm: MainViewModel) {
     val p = LocalPalette.current
     val focus = LocalFocusManager.current
+    var askClear by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf<SavedSong?>(null) }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -117,9 +130,22 @@ fun HomeScreen(vm: MainViewModel) {
                 }
             }
             if (vm.recent.isNotEmpty()) {
-                item { SectionTitle("Πρόσφατα") }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SectionTitle("Πρόσφατα") }
+                        Text(
+                            "Καθαρισμός", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).clickable { askClear = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 items(vm.recent, key = { "s" + it.videoId }) { song ->
-                    SongRow(song.thumbnail, song.title, "${song.artist} · ${formatTime(song.durationSec.toFloat())}", chordPreview(song)) {
+                    SongRow(
+                        song.thumbnail, song.title, "${song.artist} · ${formatTime(song.durationSec.toFloat())}", chordPreview(song),
+                        onHide = { vm.hideFromRecent(song.videoId) },
+                        onDelete = { askDelete = song },
+                    ) {
                         vm.openSaved(song)
                     }
                 }
@@ -134,7 +160,59 @@ fun HomeScreen(vm: MainViewModel) {
             }
         }
     }
+
+    // "Αναίρεση" after taking songs off the list or deleting one
+    vm.homeUndo?.let { u ->
+        LaunchedEffect(u) { kotlinx.coroutines.delay(6000); vm.dismissHomeUndo() }
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp)).background(p.panel2).border(1.dp, p.line, RoundedCornerShape(12.dp))
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(u.message, color = p.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text(
+                "Αναίρεση", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.undoHome() }.padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+        }
+    }
+    }
+
+    if (askClear) {
+        AlertDialog(
+            onDismissRequest = { askClear = false },
+            containerColor = p.panel,
+            title = { Text("Καθαρισμός Πρόσφατων", color = p.text) },
+            text = {
+                Text(
+                    "Τα τραγούδια φεύγουν μόνο από την Αρχική. Μένουν στη Βιβλιοθήκη (Ιστορικό), με τις συγχορδίες και τις διορθώσεις τους.",
+                    color = p.muted
+                )
+            },
+            confirmButton = { TextButton(onClick = { askClear = false; vm.clearRecent() }) { Text("Καθαρισμός", color = p.accent) } },
+            dismissButton = { TextButton(onClick = { askClear = false }) { Text("Άκυρο", color = p.muted) } },
+        )
+    }
+    askDelete?.let { song ->
+        AlertDialog(
+            onDismissRequest = { askDelete = null },
+            containerColor = p.panel,
+            title = { Text("Διαγραφή τραγουδιού", color = p.text) },
+            text = {
+                Text(
+                    "«${song.title}» θα σβηστεί από το κινητό: συγχορδίες, διορθώσεις, και από αγαπημένα και λίστες. " +
+                        "Αν το ανοίξεις ξανά, θα αναλυθεί από την αρχή.",
+                    color = p.muted
+                )
+            },
+            confirmButton = { TextButton(onClick = { askDelete = null; vm.deleteSong(song.videoId) }) { Text("Διαγραφή", color = deleteColor(p)) } },
+            dismissButton = { TextButton(onClick = { askDelete = null }) { Text("Άκυρο", color = p.muted) } },
+        )
+    }
 }
+
+private fun deleteColor(p: Palette): Color = if (p.dark) Color(0xFFF87171) else Color(0xFFB42318)
 
 @Composable
 private fun SectionTitle(text: String) {
@@ -146,8 +224,13 @@ private fun chordPreview(song: SavedSong): String =
     song.chords.filter { it != "N" }.distinct().take(4).joinToString("  ")
 
 @Composable
-private fun SongRow(thumb: String?, title: String, meta: String, chords: String?, onClick: () -> Unit) {
+private fun SongRow(
+    thumb: String?, title: String, meta: String, chords: String?,
+    onHide: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val p = LocalPalette.current
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -163,6 +246,20 @@ private fun SongRow(thumb: String?, title: String, meta: String, chords: String?
             Text(meta, color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!chords.isNullOrEmpty()) {
                 Text(chords, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (onHide != null || onDelete != null) {
+            Box {
+                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { menu = true }.padding(10.dp)) {
+                    AppIcon(AppIconName.More, p.muted, 20.dp)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (onHide != null) DropdownMenuItem(text = { Text("Αφαίρεση από τα Πρόσφατα") }, onClick = { menu = false; onHide() })
+                    if (onDelete != null) DropdownMenuItem(
+                        text = { Text("Διαγραφή τραγουδιού", color = deleteColor(p)) },
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
             }
         }
     }

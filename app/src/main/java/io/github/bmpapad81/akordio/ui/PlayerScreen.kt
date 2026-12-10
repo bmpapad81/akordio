@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -274,31 +276,83 @@ fun PlayerScreen(
             Text("ΜΠΑΡΑ $bar/$rows · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
-        // beats (hold a box to correct its chord)
-        Box(Modifier.fillMaxWidth().height(if (stripView) 72.dp else 152.dp)) {
-            if (stripView) {
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        for (k in -1..6) {
-                            val i = max(cur, 0) + k
-                            val barStart = i >= 0 && (i + pad) % 4 == 0
-                            Box(Modifier.weight(1f)) {
-                                BeatCell(label(i), i, cur, barStart, square = true, next = i == nextChange, edited = song.isEdited(i)) {
-                                    if (i in 0 until n) editBeat = i
-                                }
-                            }
-                        }
+        // big chord diagrams, as in Chordify: the chord playing now on the left, then the next ones.
+        // ‹ › under a diagram picks another place on the neck for that chord, in the whole song.
+        val changes = remember(song.chords, shift) { chordChanges(::chordAt, n) }
+        val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
+        val diagState = rememberLazyListState()
+        val k = prefs.scale
+        var voicing by remember(song.videoId) { mutableStateOf(mapOf<String, Int>()) }
+        LaunchedEffect(curChange, changes.size) { if (changes.isNotEmpty()) diagState.animateScrollToItem(curChange) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val itemW = maxWidth * 0.47f
+            LazyRow(
+                state = diagState,
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                contentPadding = PaddingValues(end = maxWidth - itemW),
+            ) {
+                itemsIndexed(changes) { idx, change ->
+                    val chord = change.second
+                    val shapes = remember(chord, prefs.instrument, prefs.leftHanded) {
+                        Music.voicings(chord, prefs.instrument, prefs.leftHanded)
                     }
-                    Spacer(Modifier.height(3.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        Spacer(Modifier.weight(1f))
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(width = 24.dp, height = 4.dp).accentFill(p, RoundedCornerShape(2.dp)))
-                        }
-                        Spacer(Modifier.weight(6f))
+                    val vi = (voicing[chord] ?: 0).coerceIn(0, max(0, shapes.size - 1))
+                    Box(Modifier.width(itemW), contentAlignment = Alignment.TopCenter) {
+                        BigChordDiagram(
+                            chord = chord,
+                            shape = shapes.getOrNull(vi),
+                            playing = idx == curChange,
+                            width = minOf(itemW * 0.82f * k, itemW),
+                            canBrowse = shapes.size > 1,
+                            onPrev = { voicing = voicing + (chord to (vi - 1 + shapes.size) % shapes.size) },
+                            onNext = { voicing = voicing + (chord to (vi + 1) % shapes.size) },
+                        )
                     }
                 }
-            } else {
+            }
+        }
+
+        // beats (hold a box to correct its chord)
+        if (stripView) {
+            // one row like Chordify: a thick line where each bar starts, the name only where the
+            // chord changes, the beat playing now filled dark (soft grey on dark themes)
+            BoxWithConstraints(Modifier.fillMaxWidth().height(72.dp)) {
+                val barW = 4.dp
+                val gap = 5.dp
+                val cell = (maxWidth - (barW + gap) * 2) / 8 - gap
+                val stripState = rememberLazyListState()
+                LaunchedEffect(cur) {
+                    val target = max(0, cur - 1)
+                    if (kotlin.math.abs(stripState.firstVisibleItemIndex - target) > 6) stripState.scrollToItem(target)
+                    else stripState.animateScrollToItem(target)
+                }
+                LazyRow(
+                    state = stripState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    userScrollEnabled = false,
+                ) {
+                    items(n) { i ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if ((i + pad) % 4 == 0) {
+                                Box(Modifier.size(barW, cell).clip(RoundedCornerShape(2.dp)).background(p.playInk))
+                                Spacer(Modifier.width(gap))
+                            }
+                            StripCell(
+                                label = if (isChange(i)) chordAt(i).let { if (it == "N") "–" else it } else "",
+                                size = cell,
+                                playing = i == cur,
+                                next = i == nextChange,
+                                edited = song.isEdited(i),
+                            ) { editBeat = i }
+                            Spacer(Modifier.width(gap))
+                        }
+                    }
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(152.dp)) {
                 val listState = rememberLazyListState()
                 LaunchedEffect(curRow) { listState.animateScrollToItem(max(0, curRow - 1)) }
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -329,46 +383,6 @@ fun PlayerScreen(
             }
         }
 
-        // chord diagrams of the song, in order; the one playing now is bigger and coloured
-        val changes = remember(song.chords, shift) { chordChanges(::chordAt, n) }
-        val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
-        val diagState = rememberLazyListState()
-        val k = prefs.scale
-        LaunchedEffect(curChange) { if (changes.isNotEmpty()) diagState.animateScrollToItem(max(0, curChange - 1)) }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            LazyRow(
-                state = diagState,
-                modifier = Modifier.fillMaxWidth().height(184.dp * k),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 10.dp)
-            ) {
-                itemsIndexed(changes) { idx, change ->
-                    val now0 = idx == curChange
-                    val w by animateDpAsState((if (now0) 128.dp else if (idx < curChange) 90.dp else 104.dp) * k, label = "diagram")
-                    val ink = when {
-                        now0 -> p.accent
-                        idx < curChange -> p.dim
-                        else -> p.text
-                    }
-                    val nameColor = when {
-                        now0 -> p.accent
-                        idx == curChange + 1 -> p.next
-                        else -> p.text
-                    }
-                    ChordDiagram(change.second, ink, if (now0) p.onAccent else p.bg, nameColor, width = w)
-                }
-            }
-            val nowShape = changes.getOrNull(curChange)?.let { Music.shape(it.second, prefs.instrument, prefs.leftHanded) }
-            Text(
-                if (prefs.instrument == Instrument.Piano) "Οι χρωματιστές νότες είναι αυτές που πατάς"
-                else listOfNotNull(nowShape?.positionText, "Δάχτυλα: 1 δείκτης · 2 μέσος · 3 παράμεσος · 4 μικρό").joinToString("  ·  "),
-                color = p.muted, fontSize = 11.sp
-            )
-        }
 
         // tools
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -548,6 +562,38 @@ private fun BeatCell(
             Box(
                 Modifier.align(Alignment.BottomEnd).padding(4.dp).size(6.dp).clip(RoundedCornerShape(3.dp)).background(EDITED)
             )
+        }
+    }
+}
+
+/** One beat of the Chordify-style strip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StripCell(label: String, size: Dp, playing: Boolean, next: Boolean, edited: Boolean, onLongPress: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(7.dp)
+    val markNext = next && p.next != p.text && !playing
+    Box(
+        Modifier
+            .size(size)
+            .clip(shape)
+            .background(if (playing) p.playInk else p.panel)
+            .border(if (markNext) 2.dp else 1.dp, if (playing) Color.Transparent else if (markNext) p.next else p.line, shape)
+            .combinedClickable(onClick = {}, onLongClick = onLongPress),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (label.isNotEmpty()) {
+            Text(
+                label.replace("#", "♯"),
+                color = if (playing) p.bg else p.text,
+                fontSize = (size.value * 0.4f).sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        if (edited) {
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(6.dp).clip(RoundedCornerShape(3.dp)).background(EDITED))
         }
     }
 }

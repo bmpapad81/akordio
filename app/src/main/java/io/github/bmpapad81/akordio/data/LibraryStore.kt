@@ -17,6 +17,8 @@ data class SongList(
 data class Library(
     val favorites: List<String> = emptyList(),
     val lists: List<SongList> = emptyList(),
+    /** Songs taken off the Home "Πρόσφατα" list; they stay in the Library history. */
+    val hiddenRecent: List<String> = emptyList(),
 )
 
 /** Favourites and song lists, kept in one small file on the phone. */
