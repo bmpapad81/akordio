@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bmpapad81.akordio.analysis.Analyzer
+import io.github.bmpapad81.akordio.analysis.ChordNet
 import io.github.bmpapad81.akordio.audio.AudioDecoder
 import io.github.bmpapad81.akordio.data.Backup
 import io.github.bmpapad81.akordio.data.Library
@@ -18,6 +19,7 @@ import io.github.bmpapad81.akordio.data.Settings
 import io.github.bmpapad81.akordio.data.SettingsStore
 import io.github.bmpapad81.akordio.data.LyricsRepo
 import io.github.bmpapad81.akordio.data.LibraryStore
+import io.github.bmpapad81.akordio.data.AnalysisMethod
 import io.github.bmpapad81.akordio.data.SavedSong
 import io.github.bmpapad81.akordio.data.SongList
 import io.github.bmpapad81.akordio.data.SongItem
@@ -267,14 +269,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Analyses the song again; with [keepEdits] the user's corrections are put back on the new beats. */
-    fun reanalyze(song: SavedSong, keepEdits: Boolean = false) {
+    fun reanalyze(song: SavedSong, keepEdits: Boolean = false, method: AnalysisMethod = settings.analysisMethod) {
         startAnalysis(
             SongItem(song.url, song.videoId, song.title, song.artist, song.durationSec, song.thumbnail),
             keepFrom = song.takeIf { keepEdits && it.editCount > 0 },
+            method = method,
         )
     }
 
-    private fun startAnalysis(item: SongItem, keepFrom: SavedSong? = null) {
+    private fun startAnalysis(item: SongItem, keepFrom: SavedSong? = null, method: AnalysisMethod = settings.analysisMethod) {
         job?.cancel()
         screen = Screen.Analyzing(item)
         _analysis.value = AnalysisState(title = item.title, artist = item.artist)
@@ -288,8 +291,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val samples = AudioDecoder.decodeToMono(bytes, Analyzer.SAMPLE_RATE) { f ->
                     _analysis.value = _analysis.value.copy(step = 0, fraction = 0.6f + f * 0.4f)
                 }
-                val result = Analyzer().analyze(samples) { step, f ->
+                // the AI model; if it can't start on this phone, the classic method takes over
+                val net = if (method == AnalysisMethod.Ai) runCatching { ChordNet(getApplication<Application>()) }.getOrNull() else null
+                val onProgress = Analyzer.Progress { step, f ->
                     _analysis.value = _analysis.value.copy(step = step, fraction = f)
+                }
+                var usedAi = net != null
+                val result = try {
+                    try {
+                        Analyzer().analyze(samples, onProgress, net)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (net == null) throw e
+                        usedAi = false
+                        Analyzer().analyze(samples, onProgress, null)
+                    }
+                } finally {
+                    net?.close()
                 }
                 val song = SavedSong(
                     videoId = audio.item.videoId,
@@ -305,6 +324,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     chords = result.chords,
                     savedAt = System.currentTimeMillis(),
                     alts = result.alts,
+                    method = if (usedAi) "ai" else "classic",
                 ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
                 withContext(Dispatchers.IO) { store.save(song) }
                 _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm)

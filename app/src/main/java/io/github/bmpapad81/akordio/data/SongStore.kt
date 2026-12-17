@@ -25,13 +25,15 @@ data class SavedSong(
     val alts: List<String> = emptyList(),
     /** The chords as the analysis found them, kept once the user corrects any. */
     val original: List<String>? = null,
+    /** How the chords were found: "ai" (ChordMini) or "classic". */
+    val method: String = "classic",
 ) {
     /** True for beats whose chord the user has corrected. */
     fun isEdited(i: Int): Boolean = original != null && i in chords.indices && i in original.indices && chords[i] != original[i]
     val editCount: Int get() = if (original == null) 0 else chords.indices.count { isEdited(it) }
 }
 
-const val ANALYZER_VERSION = 1
+const val ANALYZER_VERSION = 2
 
 class SongStore(context: Context) {
     private val dir = File(context.filesDir, "songs").apply { mkdirs() }

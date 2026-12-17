@@ -39,7 +39,8 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         fun update(step: Int, fraction: Float)
     }
 
-    fun analyze(x: FloatArray, progress: Progress): AnalysisResult {
+    /** With [ai] the chords come from the ChordMini model; without it, from the classic method below. */
+    fun analyze(x: FloatArray, progress: Progress, ai: ChordNet? = null): AnalysisResult {
         // 1. Rhythm
         progress.update(STEP_RHYTHM, 0f)
         val onset = onsetEnvelope(x)
@@ -55,9 +56,10 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
 
         // 2. Chords
         progress.update(STEP_CHORDS, 0f)
-        val ch = chroma(x) { progress.update(STEP_CHORDS, it * 0.7f) }
         val beatLen = 60f / bpm
         val nBeats = beatTimes.size
+        if (ai != null) return aiChords(x, bpm, beatTimes, beatLen, ai, progress)
+        val ch = chroma(x) { progress.update(STEP_CHORDS, it * 0.7f) }
         val sync = Array(nBeats) { DoubleArray(12) }
         val bass = Array(nBeats) { DoubleArray(12) }
         val energy = DoubleArray(nBeats)
@@ -149,6 +151,62 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         key = Music.relativeTieBreak(key, chords)
 
         // 6. Downbeat: the phase where chord changes line up with bar starts
+        val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
+        progress.update(STEP_KEY, 1f)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+    }
+
+    /**
+     * Chords from the ChordMini model: its frame probabilities averaged over each beat, the key
+     * from those, then the same bar-aware Viterbi as the classic method, on log probabilities.
+     */
+    private fun aiChords(x: FloatArray, bpm: Float, beatTimes: FloatArray, beatLen: Float, ai: ChordNet, progress: Progress): AnalysisResult {
+        val probs = ai.frameProbs(x) { progress.update(STEP_CHORDS, it * 0.85f) }
+        val dt = ai.cqt.frameSeconds
+        val nBeats = beatTimes.size
+        val q = Array(nBeats) { DoubleArray(25) }
+        for (i in 0 until nBeats) {
+            if (probs.isEmpty()) { q[i][24] = 1.0; continue }
+            val a = beatTimes[i]
+            val b = if (i + 1 < nBeats) beatTimes[i + 1] else a + beatLen
+            val f0 = kotlin.math.ceil(a / dt).toInt().coerceIn(0, probs.size - 1)
+            val f1 = (kotlin.math.ceil(b / dt).toInt() - 1).coerceIn(f0, probs.size - 1)
+            for (f in f0..f1) for (c in 0 until 25) q[i][c] += probs[f][c]
+            val cnt = (f1 - f0 + 1).toDouble()
+            for (c in 0 until 25) q[i][c] /= cnt
+        }
+        // key from the chords' notes, weighted by how likely each chord is
+        val total = DoubleArray(12)
+        for (i in 0 until nBeats) for (j in 0 until 24) {
+            val r = j / 2
+            val third = if (j % 2 == 1) 3 else 4
+            total[r] += q[i][j]
+            total[(r + third) % 12] += q[i][j]
+            total[(r + 7) % 12] += q[i][j]
+        }
+        var key = estimateKey(total)
+        val emissions = Array(nBeats) { i ->
+            DoubleArray(24) { j -> ln(q[i][j] + 1e-4) + if (Music.isDiatonic(TEMPLATES[j].name, key)) 0.1 else 0.0 }
+        }
+        val first = viterbi(emissions, DoubleArray(nBeats) { -1.5 }, scale = 1.0)
+        val phase0 = barPhase(first)
+        val changeCost = DoubleArray(nBeats) { i ->
+            when {
+                (i - phase0) % 4 == 0 -> -1.0
+                (i - phase0) % 2 == 0 -> -1.6
+                else -> -2.5
+            }
+        }
+        val path = viterbi(emissions, changeCost, scale = 1.0)
+        val chords = List(nBeats) { i -> if (q[i][24] > 0.5) "N" else TEMPLATES[path[i]].name }
+        val alts = List(nBeats) { i ->
+            val s = (0 until 24).sumOf { q[i][it] } + 1e-12
+            (0 until 24).sortedByDescending { q[i][it] }.take(3)
+                .joinToString(",") { j -> TEMPLATES[j].name + ":" + (100 * q[i][j] / s).toInt() }
+        }
+        progress.update(STEP_CHORDS, 1f)
+        progress.update(STEP_KEY, 0f)
+        key = Music.relativeTieBreak(key, chords)
         val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
         progress.update(STEP_KEY, 1f)
         return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
