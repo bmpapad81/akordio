@@ -28,8 +28,10 @@ class AnalysisResult(
 
 /**
  * Beat tracking and chord recognition that runs on the phone, with no trained models:
- * spectral-flux onsets, autocorrelation tempo, dynamic-programming beat tracker,
- * beat-synchronous chroma matched against major/minor templates, smoothed with Viterbi.
+ * spectral-flux onsets, autocorrelation tempo, dynamic-programming beat tracker; for the chords,
+ * tuning detection, drums taken out (harmonic/percussive median filtering), harmonics taken out
+ * (a non-negative fit of note profiles, the idea of NNLS-Chroma/Chordino), beat-synchronous
+ * chroma matched against major/minor templates, smoothed with a bar-aware Viterbi.
  */
 class Analyzer(private val sr: Int = SAMPLE_RATE) {
 
@@ -37,7 +39,8 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         fun update(step: Int, fraction: Float)
     }
 
-    fun analyze(x: FloatArray, progress: Progress): AnalysisResult {
+    /** With [ai] the chords come from the ChordMini model; without it, from the classic method below. */
+    fun analyze(x: FloatArray, progress: Progress, ai: ChordNet? = null): AnalysisResult {
         // 1. Rhythm
         progress.update(STEP_RHYTHM, 0f)
         val onset = onsetEnvelope(x)
@@ -53,9 +56,10 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
 
         // 2. Chords
         progress.update(STEP_CHORDS, 0f)
-        val ch = chroma(x) { progress.update(STEP_CHORDS, it * 0.7f) }
         val beatLen = 60f / bpm
         val nBeats = beatTimes.size
+        if (ai != null) return aiChords(x, bpm, beatTimes, beatLen, ai, progress)
+        val ch = chroma(x) { progress.update(STEP_CHORDS, it * 0.7f) }
         val sync = Array(nBeats) { DoubleArray(12) }
         val bass = Array(nBeats) { DoubleArray(12) }
         val energy = DoubleArray(nBeats)
@@ -112,10 +116,21 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
                 val t = TEMPLATES[j]
                 var s = 0.0
                 for (p in 0 until 12) s += sync[i][p] * t.weights[p]
-                s + 0.15 * bass[i][t.root] + if (Music.isDiatonic(t.name, key)) 0.04 else 0.0
+                s + 0.2 * bass[i][t.root] + if (Music.isDiatonic(t.name, key)) 0.05 else 0.0
             }
         }
-        val path = viterbi(emissions, stay = 0.0, change = -2.0, scale = 8.0)
+        // pass 1 with one change cost finds where bars start; pass 2 makes changes cheap at the
+        // start of a bar, dearer at the half bar and dearest on the other beats
+        val first = viterbi(emissions, DoubleArray(nBeats) { -2.0 }, scale = 8.0)
+        val phase0 = barPhase(first)
+        val changeCost = DoubleArray(nBeats) { i ->
+            when {
+                (i - phase0) % 4 == 0 -> -1.4
+                (i - phase0) % 2 == 0 -> -2.2
+                else -> -3.0
+            }
+        }
+        val path = viterbi(emissions, changeCost, scale = 8.0)
         val maxEnergy = energy.maxOrNull() ?: 1.0
         val chords = List(nBeats) { i ->
             if (energy[i] < 0.02 * maxEnergy) "N" else TEMPLATES[path[i]].name
@@ -136,15 +151,77 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         key = Music.relativeTieBreak(key, chords)
 
         // 6. Downbeat: the phase where chord changes line up with bar starts
+        val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
+        progress.update(STEP_KEY, 1f)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+    }
+
+    /**
+     * Chords from the ChordMini model: its frame probabilities averaged over each beat, the key
+     * from those, then the same bar-aware Viterbi as the classic method, on log probabilities.
+     */
+    private fun aiChords(x: FloatArray, bpm: Float, beatTimes: FloatArray, beatLen: Float, ai: ChordNet, progress: Progress): AnalysisResult {
+        val probs = ai.frameProbs(x) { progress.update(STEP_CHORDS, it * 0.85f) }
+        val dt = ai.cqt.frameSeconds
+        val nBeats = beatTimes.size
+        val q = Array(nBeats) { DoubleArray(25) }
+        for (i in 0 until nBeats) {
+            if (probs.isEmpty()) { q[i][24] = 1.0; continue }
+            val a = beatTimes[i]
+            val b = if (i + 1 < nBeats) beatTimes[i + 1] else a + beatLen
+            val f0 = kotlin.math.ceil(a / dt).toInt().coerceIn(0, probs.size - 1)
+            val f1 = (kotlin.math.ceil(b / dt).toInt() - 1).coerceIn(f0, probs.size - 1)
+            for (f in f0..f1) for (c in 0 until 25) q[i][c] += probs[f][c]
+            val cnt = (f1 - f0 + 1).toDouble()
+            for (c in 0 until 25) q[i][c] /= cnt
+        }
+        // key from the chords' notes, weighted by how likely each chord is
+        val total = DoubleArray(12)
+        for (i in 0 until nBeats) for (j in 0 until 24) {
+            val r = j / 2
+            val third = if (j % 2 == 1) 3 else 4
+            total[r] += q[i][j]
+            total[(r + third) % 12] += q[i][j]
+            total[(r + 7) % 12] += q[i][j]
+        }
+        var key = estimateKey(total)
+        val emissions = Array(nBeats) { i ->
+            DoubleArray(24) { j -> ln(q[i][j] + 1e-4) + if (Music.isDiatonic(TEMPLATES[j].name, key)) 0.1 else 0.0 }
+        }
+        val first = viterbi(emissions, DoubleArray(nBeats) { -1.5 }, scale = 1.0)
+        val phase0 = barPhase(first)
+        val changeCost = DoubleArray(nBeats) { i ->
+            when {
+                (i - phase0) % 4 == 0 -> -1.0
+                (i - phase0) % 2 == 0 -> -1.6
+                else -> -2.5
+            }
+        }
+        val path = viterbi(emissions, changeCost, scale = 1.0)
+        val chords = List(nBeats) { i -> if (q[i][24] > 0.5) "N" else TEMPLATES[path[i]].name }
+        val alts = List(nBeats) { i ->
+            val s = (0 until 24).sumOf { q[i][it] } + 1e-12
+            (0 until 24).sortedByDescending { q[i][it] }.take(3)
+                .joinToString(",") { j -> TEMPLATES[j].name + ":" + (100 * q[i][j] / s).toInt() }
+        }
+        progress.update(STEP_CHORDS, 1f)
+        progress.update(STEP_KEY, 0f)
+        key = Music.relativeTieBreak(key, chords)
+        val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
+        progress.update(STEP_KEY, 1f)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+    }
+
+    /** The beat (0..3) where bars start: the phase with the most chord changes on it. */
+    private fun barPhase(states: IntArray): Int {
         var bestPhase = 0
         var bestCount = -1
         for (ph in 0 until 4) {
             var c = 0
-            for (i in 1 until nBeats) if (chords[i] != chords[i - 1] && (i - ph) % 4 == 0) c++
+            for (i in 1 until states.size) if (states[i] != states[i - 1] && (i - ph) % 4 == 0) c++
             if (c > bestCount) { bestCount = c; bestPhase = ph }
         }
-        progress.update(STEP_KEY, 1f)
-        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+        return bestPhase
     }
 
     // ---------- rhythm ----------
@@ -262,40 +339,144 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
     private fun chroma(x: FloatArray, progress: (Float) -> Unit): Chroma {
         val fft = Fft(CHROMA_N)
         val bins = CHROMA_N / 2 + 1
+        val top = min(bins, (MAX_FREQ * CHROMA_N / sr).toInt() + 1)
         val n = max(1, (x.size - CHROMA_N) / CHROMA_HOP)
-        val pcOf = IntArray(bins) { -1 }
-        val wOf = DoubleArray(bins)
-        val isBass = BooleanArray(bins)
-        for (k in 1 until bins) {
-            val f = k.toDouble() * sr / CHROMA_N
-            if (f < 55.0 || f > 2000.0) continue
-            val midi = 69.0 + 12.0 * log2(f / 440.0)
-            val r = midi.roundToInt()
-            val c = cos(PI * (midi - r))
-            wOf[k] = c * c
-            pcOf[k] = ((r % 12) + 12) % 12
-            isBass[k] = f < 260.0
-        }
-        val frames = Array(n) { DoubleArray(12) }
-        val bass = Array(n) { DoubleArray(12) }
-        val energy = DoubleArray(n)
-        val times = DoubleArray(n) { (it * CHROMA_HOP + CHROMA_N / 2).toDouble() / sr }
         val mag = FloatArray(bins)
-        for (t in 0 until n) {
-            fft.magnitude(x, t * CHROMA_HOP, mag)
+
+        // a. tuning: how far the song sits from A = 440 Hz, from the peaks of every 4th frame
+        val tune = estimateTuning(x, fft, mag, n)
+        progress(0.1f)
+
+        // b. FFT bin -> semitone (with the tuning), weighted by closeness to the semitone centre
+        val ref = 440.0 * Math.pow(2.0, tune / 12.0)
+        val semiOf = IntArray(top) { -1 }
+        val wOf = DoubleArray(top)
+        for (k in 1 until top) {
+            val m = 69.0 + 12.0 * log2(k.toDouble() * sr / CHROMA_N / ref)
+            val r = m.roundToInt()
+            if (r < LO_MIDI || r > HI_MIDI) continue
+            val c = cos(PI * (m - r))
+            semiOf[k] = r - LO_MIDI
+            wOf[k] = c * c
+        }
+
+        // c. one pass over the song: drums out (harmonic = median over 9 frames in time,
+        //    percussive = median over 11 bins, soft mask), then the semitone spectrum
+        val nSemi = HI_MIDI - LO_MIDI + 1
+        val semis = Array(n) { DoubleArray(nSemi) }
+        val energy = DoubleArray(n)
+        val ring = Array(HPSS_T) { FloatArray(top) }
+        val col = FloatArray(HPSS_T)
+        val row = FloatArray(HPSS_F)
+        fun process(t: Int) {
+            val cur = ring[t % HPSS_T]
+            val s = semis[t]
             var e = 0.0
-            for (k in 1 until bins) {
-                val pc = pcOf[k]
-                if (pc < 0) continue
-                val v = wOf[k] * mag[k]
-                frames[t][pc] += v
-                if (isBass[k]) bass[t][pc] += v
-                e += mag[k].toDouble() * mag[k]
+            for (k in 1 until top) {
+                val v = cur[k]
+                e += v.toDouble() * v
+                val si = semiOf[k]
+                if (si < 0) continue
+                for (d in 0 until HPSS_T) col[d] = ring[(t + d - HPSS_T / 2).coerceIn(0, n - 1) % HPSS_T][k]
+                val h = median(col, HPSS_T).toDouble()
+                for (d in 0 until HPSS_F) row[d] = cur[(k + d - HPSS_F / 2).coerceIn(1, top - 1)]
+                val p = median(row, HPSS_F).toDouble()
+                val mask = h * h / (h * h + p * p + 1e-12)
+                s[si] += wOf[k] * v * mask
             }
             energy[t] = sqrt(e)
-            if (t % 200 == 0) progress(t.toFloat() / n)
         }
+        for (j in 0 until n) {
+            fft.magnitude(x, j * CHROMA_HOP, mag)
+            System.arraycopy(mag, 0, ring[j % HPSS_T], 0, top)
+            val t = j - HPSS_T / 2
+            if (t >= 0) process(t)
+            if (j % 100 == 0) progress(0.1f + 0.6f * j / n)
+        }
+        for (t in max(0, n - HPSS_T / 2) until n) process(t)
+
+        // d. whitening (take off the broadband floor) and e. harmonics out: fit note profiles
+        //    with non-negative weights, so a note's overtones don't count as other notes
+        val nNotes = NOTE_HI - NOTE_LO + 1
+        val wtw = Array(nNotes) { a -> DoubleArray(nNotes) { b -> var v = 0.0; for (i in 0 until nSemi) v += NOTE_DICT[i][a] * NOTE_DICT[i][b]; v } }
+        val frames = Array(n) { DoubleArray(12) }
+        val bass = Array(n) { DoubleArray(12) }
+        val white = DoubleArray(nSemi)
+        val wtx = DoubleArray(nNotes)
+        val act = DoubleArray(nNotes)
+        val den0 = DoubleArray(nNotes)
+        for (t in 0 until n) {
+            val s = semis[t]
+            for (i in 0 until nSemi) {
+                var acc = 0.0
+                for (d in -WHITEN_HALF..WHITEN_HALF) acc += s[(i + d).coerceIn(0, nSemi - 1)]
+                white[i] = max(0.0, s[i] - acc / (2 * WHITEN_HALF + 1))
+            }
+            for (a in 0 until nNotes) {
+                var v = 0.0
+                for (i in 0 until nSemi) v += white[i] * NOTE_DICT[i][a]
+                wtx[a] = v
+                act[a] = 0.1
+            }
+            repeat(NNLS_ITER) {
+                for (a in 0 until nNotes) {
+                    var den = 0.0
+                    val w = wtw[a]
+                    for (b in 0 until nNotes) den += act[b] * w[b]
+                    den0[a] = den
+                }
+                for (a in 0 until nNotes) act[a] *= wtx[a] / (den0[a] + 1e-9)
+            }
+            for (a in 0 until nNotes) {
+                val note = NOTE_LO + a
+                val pc = note % 12
+                frames[t][pc] += act[a] * (if (note >= 48) 1.0 else 0.5)
+                if (note < 57) bass[t][pc] += act[a] * (if (note < 52) 1.0 else (57 - note) / 5.0)
+            }
+            if (t % 200 == 0) progress(0.7f + 0.3f * t / n)
+        }
+        val times = DoubleArray(n) { (it * CHROMA_HOP + CHROMA_N / 2).toDouble() / sr }
         return Chroma(frames, bass, energy, times)
+    }
+
+    /** Tuning offset in semitones (−0.5..0.5): magnitude-weighted circular mean of peak offsets. */
+    private fun estimateTuning(x: FloatArray, fft: Fft, mag: FloatArray, n: Int): Double {
+        val lo = max(2, (100.0 * CHROMA_N / sr).toInt())
+        val hi = min(mag.size - 2, (2000.0 * CHROMA_N / sr).toInt())
+        var cs = 0.0
+        var sn = 0.0
+        var t = 0
+        while (t < n) {
+            fft.magnitude(x, t * CHROMA_HOP, mag)
+            for (k in lo..hi) {
+                val b = mag[k].toDouble()
+                val a = mag[k - 1].toDouble()
+                val c = mag[k + 1].toDouble()
+                if (b <= a || b < c) continue
+                val den = a - 2 * b + c
+                val off = if (den < 0) 0.5 * (a - c) / den else 0.0
+                val f = (k + off) * sr / CHROMA_N
+                val m = 69.0 + 12.0 * log2(f / 440.0)
+                val ang = 2 * PI * (m - m.roundToInt())
+                cs += b * cos(ang)
+                sn += b * kotlin.math.sin(ang)
+            }
+            t += 4
+        }
+        return kotlin.math.atan2(sn, cs) / (2 * PI)
+    }
+
+    /** Median of the first [len] values (small arrays; insertion sort on a copy). */
+    private val medianBuf = FloatArray(32)
+    private fun median(v: FloatArray, len: Int): Float {
+        val b = medianBuf
+        for (i in 0 until len) {
+            val x = v[i]
+            var j = i - 1
+            while (j >= 0 && b[j] > x) { b[j + 1] = b[j]; j-- }
+            b[j + 1] = x
+        }
+        return b[len / 2]
     }
 
     private fun estimateKey(total: DoubleArray): String {
@@ -322,7 +503,8 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         return num / (sqrt(da * db) + 1e-12)
     }
 
-    private fun viterbi(e: Array<DoubleArray>, stay: Double, change: Double, scale: Double): IntArray {
+    /** [change] is the (negative) cost of changing chord into each beat; staying costs nothing. */
+    private fun viterbi(e: Array<DoubleArray>, change: DoubleArray, scale: Double): IntArray {
         val k = e.size
         if (k == 0) return IntArray(0)
         val s = e[0].size
@@ -334,8 +516,8 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
             for (j in 1 until s) if (d[j] > d[bestPrev]) bestPrev = j
             val nd = DoubleArray(s)
             for (j in 0 until s) {
-                val viaStay = d[j] + stay
-                val viaChange = d[bestPrev] + change
+                val viaStay = d[j]
+                val viaChange = d[bestPrev] + change[i]
                 if (viaStay >= viaChange || bestPrev == j) {
                     nd[j] = viaStay; bp[i][j] = j
                 } else {
@@ -356,15 +538,52 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
     private class Template(val name: String, val root: Int, val weights: DoubleArray)
 
     companion object {
-        const val SAMPLE_RATE = 11025
+        const val SAMPLE_RATE = 22050
         const val STEP_RHYTHM = 1
         const val STEP_CHORDS = 2
         const val STEP_KEY = 3
 
-        private const val ONSET_N = 1024
-        private const val ONSET_HOP = 256
-        private const val CHROMA_N = 4096
-        private const val CHROMA_HOP = 1024
+        // at 22050 Hz: the same time steps as before (about 43 onset frames and 11 chord frames a second)
+        private const val ONSET_N = 2048
+        private const val ONSET_HOP = 512
+        private const val CHROMA_N = 8192
+        private const val CHROMA_HOP = 2048
+        private const val MAX_FREQ = 4500.0
+
+        // semitone spectrum C2..C8, notes C2..C7, 8 harmonics each, decaying by 0.6
+        private const val LO_MIDI = 36
+        private const val HI_MIDI = 108
+        private const val NOTE_LO = 36
+        private const val NOTE_HI = 96
+        private const val HARMONICS = 8
+        private const val HARM_DECAY = 0.6
+        private const val NNLS_ITER = 40
+        private const val WHITEN_HALF = 12
+        private const val HPSS_T = 9
+        private const val HPSS_F = 11
+
+        /** Note profiles over the semitone spectrum, one column per note, unit length. */
+        private val NOTE_DICT: Array<DoubleArray> = run {
+            val nb = HI_MIDI - LO_MIDI + 1
+            val nn = NOTE_HI - NOTE_LO + 1
+            val w = Array(nb) { DoubleArray(nn) }
+            for (j in 0 until nn) {
+                val note = NOTE_LO + j
+                for (h in 1..HARMONICS) {
+                    val pos = note + 12.0 * log2(h.toDouble()) - LO_MIDI
+                    val i0 = kotlin.math.floor(pos).toInt()
+                    val fr = pos - i0
+                    val amp = Math.pow(HARM_DECAY, (h - 1).toDouble())
+                    if (i0 in 0 until nb) w[i0][j] += amp * (1 - fr)
+                    if (i0 + 1 in 0 until nb) w[i0 + 1][j] += amp * fr
+                }
+                var norm = 0.0
+                for (i in 0 until nb) norm += w[i][j] * w[i][j]
+                norm = sqrt(norm)
+                for (i in 0 until nb) w[i][j] /= norm
+            }
+            w
+        }
 
         private val MAJOR_PROFILE = doubleArrayOf(6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
         private val MINOR_PROFILE = doubleArrayOf(6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)

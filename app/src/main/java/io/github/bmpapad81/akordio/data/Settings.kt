@@ -32,6 +32,12 @@ enum class DiagramSize(val label: String, val scale: Float) {
     Large("Μεγάλα", 1.15f),
 }
 
+/** How new songs are analysed. */
+enum class AnalysisMethod(val label: String) {
+    Ai("Νέα (AI)"),
+    Classic("Κλασική"),
+}
+
 /** The four looks for the icons inside the app. */
 enum class IconStyle(val label: String) {
     Line("Γραμμή"),
@@ -61,6 +67,8 @@ data class Settings(
     val autoUpdate: Boolean = true,
     /** Monthly reminder to make a backup. */
     val backupReminder: Boolean = false,
+    /** Chord recognition for new songs: the ChordMini model or the classic method. */
+    val analysisMethod: AnalysisMethod = AnalysisMethod.Ai,
 )
 
 class SettingsStore(context: Context) {
@@ -80,6 +88,7 @@ class SettingsStore(context: Context) {
         findLyrics = prefs.getBoolean("findLyrics", true),
         autoUpdate = prefs.getBoolean("autoUpdate", true),
         backupReminder = prefs.getBoolean("backupReminder", false),
+        analysisMethod = enumOr(prefs.getString("analysisMethod", null), AnalysisMethod.Ai),
     )
 
     fun save(s: Settings) {
@@ -97,6 +106,7 @@ class SettingsStore(context: Context) {
             .putBoolean("findLyrics", s.findLyrics)
             .putBoolean("autoUpdate", s.autoUpdate)
             .putBoolean("backupReminder", s.backupReminder)
+            .putString("analysisMethod", s.analysisMethod.name)
             .apply()
     }
 

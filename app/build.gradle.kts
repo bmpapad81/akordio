@@ -13,10 +13,14 @@ android {
 
     defaultConfig {
         applicationId = "io.github.bmpapad81.akordio"
+        // phones only (64- and 32-bit ARM): keeps ONNX Runtime from adding its x86 libraries
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.5.4"
+        versionCode = 12
+        versionName = "0.5.5"
     }
 
     signingConfigs {
@@ -56,6 +60,10 @@ android {
     }
 
     packaging {
+        // ONNX Runtime's native libraries stay compressed in the APK (smaller download)
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
@@ -90,4 +98,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0")
+    // runs the ChordMini chord model (assets/chordnet.onnx) on the phone
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }

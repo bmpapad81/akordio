@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.MainViewModel
+import io.github.bmpapad81.akordio.data.AnalysisMethod
 import io.github.bmpapad81.akordio.data.DiagramSize
 import io.github.bmpapad81.akordio.data.IconStyle
 import io.github.bmpapad81.akordio.data.Paper
@@ -130,6 +131,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
             }
             Item("Μέγεθος διαγραμμάτων", last = true) {
                 Segmented(DiagramSize.entries.map { it.label to it }, s.diagramSize) { v -> vm.updateSettings { it.copy(diagramSize = v) } }
+            }
+        }
+
+        Section("ΑΝΑΛΥΣΗ") {
+            Item("Τρόπος", "Για τα νέα τραγούδια και το «Ανάλυση ξανά»") {
+                Segmented(AnalysisMethod.entries.map { it.label to it }, s.analysisMethod) { v -> vm.updateSettings { it.copy(analysisMethod = v) } }
+            }
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Νέα (AI): το μοντέλο ChordMini, μέσα στο κινητό. Πιο σωστές συγχορδίες, ακόμα και με ντραμς. Θέλει λίγα δευτερόλεπτα παραπάνω.", color = p.muted, fontSize = 12.sp)
+                Text("Κλασική: χωρίς AI, με ανίχνευση κουρδίσματος και χωρισμό ντραμς.", color = p.muted, fontSize = 12.sp)
+                Text("Τα τραγούδια που έχεις ήδη μένουν όπως είναι, μέχρι να κάνεις «Ανάλυση ξανά».", color = p.muted, fontSize = 12.sp)
             }
         }
 

@@ -2,6 +2,11 @@ package io.github.bmpapad81.akordio.ui
 
 import android.view.WindowManager
 import androidx.compose.material3.AlertDialog
+import io.github.bmpapad81.akordio.data.AnalysisMethod
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -99,7 +104,7 @@ private val RATES = listOf(
 fun PlayerScreen(
     song: SavedSong,
     onBack: () -> Unit,
-    onReanalyze: (keepEdits: Boolean) -> Unit,
+    onReanalyze: (keepEdits: Boolean, method: AnalysisMethod) -> Unit,
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     lists: List<SongList> = emptyList(),
@@ -206,7 +211,7 @@ fun PlayerScreen(
                     }
                     DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = {
                         menuOpen = false
-                        if (song.editCount > 0) reanalyzeAsk = true else onReanalyze(false)
+                        reanalyzeAsk = true
                     })
                 }
             }
@@ -216,13 +221,11 @@ fun PlayerScreen(
                 onCreate = { onCreateListAndAdd(it); listDialog = false })
         }
         if (reanalyzeAsk) {
-            AlertDialog(
-                onDismissRequest = { reanalyzeAsk = false },
-                containerColor = p.panel,
-                title = { Text("Ανάλυση ξανά", color = p.text) },
-                text = { Text("Έχεις διορθώσει ${song.editCount} χτύπους. Να μείνουν οι διορθώσεις σου στη νέα ανάλυση;", color = p.muted) },
-                confirmButton = { TextButton(onClick = { reanalyzeAsk = false; onReanalyze(true) }) { Text("Κράτα τις", color = p.accent) } },
-                dismissButton = { TextButton(onClick = { reanalyzeAsk = false; onReanalyze(false) }) { Text("Σβήσε τις", color = p.muted) } },
+            ReanalyzeDialog(
+                song = song,
+                initial = settings.analysisMethod,
+                onDismiss = { reanalyzeAsk = false },
+                onConfirm = { method, keep -> reanalyzeAsk = false; onReanalyze(keep, method) },
             )
         }
 
@@ -667,6 +670,65 @@ private fun AddToListDialog(
                 Text("Δημιουργία", color = p.accent)
             }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Άκυρο", color = p.muted) } },
+    )
+}
+
+
+/** "Ανάλυση ξανά": with which method, and whether to keep the user's corrections. */
+@Composable
+private fun ReanalyzeDialog(
+    song: SavedSong,
+    initial: AnalysisMethod,
+    onDismiss: () -> Unit,
+    onConfirm: (AnalysisMethod, Boolean) -> Unit,
+) {
+    val p = LocalPalette.current
+    var method by remember { mutableStateOf(initial) }
+    var keep by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = p.panel,
+        title = { Text("Ανάλυση ξανά", color = p.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Με ποιον τρόπο; Τώρα: " + if (song.method == "ai") AnalysisMethod.Ai.label else AnalysisMethod.Classic.label,
+                    color = p.muted, fontSize = 14.sp
+                )
+                for ((m, sub) in listOf(
+                    AnalysisMethod.Ai to "Πιο σωστή · λίγο πιο αργή",
+                    AnalysisMethod.Classic to "Χωρίς AI",
+                )) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { method = m }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = method == m, onClick = { method = m },
+                            colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.dim),
+                        )
+                        Column {
+                            Text(m.label, color = p.text, fontSize = 15.sp)
+                            Text(sub, color = p.muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (song.editCount > 0) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { keep = !keep }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = keep, onCheckedChange = { keep = it },
+                            colors = CheckboxDefaults.colors(checkedColor = p.accent, uncheckedColor = p.dim),
+                        )
+                        Text("Κράτα τις διορθώσεις μου (${song.editCount})", color = p.text, fontSize = 15.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(method, keep && song.editCount > 0) }) { Text("Ανάλυση", color = p.accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Άκυρο", color = p.muted) } },
     )
 }

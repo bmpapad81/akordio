@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
                             PlayerScreen(
                                 s.song,
                                 onBack = vm::back,
-                                onReanalyze = { keep -> vm.reanalyze(s.song, keep) },
+                                onReanalyze = { keep, method -> vm.reanalyze(s.song, keep, method) },
                                 isFavorite = vm.isFavorite(id),
                                 onToggleFavorite = { vm.toggleFavorite(id) },
                                 lists = vm.library.lists,
