@@ -40,7 +40,11 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
     val st by vm.analysis.collectAsState()
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", color = p.text, fontSize = 30.sp, modifier = Modifier.clickable { vm.back() }.padding(end = 12.dp))
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(p.panel).clickable { vm.back() },
+                contentAlignment = Alignment.Center,
+            ) { AppIcon(AppIconName.Back, p.text, 22.dp) }
+            Spacer(Modifier.width(12.dp))
             Text("Ανάλυση τραγουδιού", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
         Box(
@@ -76,7 +80,19 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("Κάθε τραγούδι αναλύεται μία φορά. Την επόμενη φορά ανοίγει αμέσως.", color = p.muted, fontSize = 13.sp)
+        if (st.error == null) {
+            Text(
+                "Μπορείς να γυρίσεις πίσω: η ανάλυση συνεχίζει και το τραγούδι σε περιμένει στα Τραγούδια.",
+                color = p.muted, fontSize = 13.sp,
+            )
+            Text(
+                "Ακύρωση", color = if (p.dark) androidx.compose.ui.graphics.Color(0xFFF87171) else androidx.compose.ui.graphics.Color(0xFFB42318),
+                fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(10.dp))
+                    .clickable { vm.cancelAnalysis() }.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
+        Text("Κάθε τραγούδι αναλύεται μία φορά. Την επόμενη φορά ανοίγει αμέσως.", color = p.dim, fontSize = 12.sp)
     }
 }
 

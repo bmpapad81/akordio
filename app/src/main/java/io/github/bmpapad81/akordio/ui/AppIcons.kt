@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.data.IconStyle
 
 /** Icons drawn by the app itself, in four looks chosen in Settings. */
-enum class AppIconName { Home, Library, Tuner, Settings, Back, Heart, More, Replay10, Forward10, Play, Pause }
+enum class AppIconName { Home, Library, Songs, Tuner, Settings, Back, Heart, More, Replay10, Forward10, Play, Pause, Search, Close, Plus, Share, Trash, Shuffle, Pdf, Refresh, Grip, Link, Edit }
 
 private const val GEAR =
     "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
@@ -38,14 +38,37 @@ private val PATHS = mapOf(
     "forward" to "M20 12a8 8 0 1 1-2.3-5.6M20 3v4h-4",
     "play" to "M7 4.5v15l12.5-7.5z",
     "pause" to "M6 5h4v14H6zM14 5h4v14h-4z",
+    "note" to "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    "search" to "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+    "close" to "M6 6l12 12M18 6 6 18",
+    "plus" to "M12 5v14M5 12h14",
+    "share" to "M12 3v12M7 8l5-5 5 5M5 14v5h14v-5",
+    "trash" to "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+    "shuffle" to "M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3",
+    "doc" to "M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h6",
+    "grip" to "M5 9h14M5 15h14",
+    "link" to "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+    "edit" to "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
 )
 
 /** Paths that are lines only and cannot be filled. */
-private val LINE_ONLY = setOf("fork", "back", "replay", "forward")
+private val LINE_ONLY = setOf("fork", "back", "replay", "forward", "note", "search", "close", "plus", "share", "trash", "shuffle", "doc", "grip", "link", "edit")
 
 private fun pathFor(name: AppIconName, style: IconStyle): String = when (name) {
     AppIconName.Home -> if (style == IconStyle.Music) "pick" else "home"
     AppIconName.Library -> if (style == IconStyle.Music) "vinyl" else "heart"
+    AppIconName.Songs -> if (style == IconStyle.Music) "vinyl" else "note"
+    AppIconName.Search -> "search"
+    AppIconName.Close -> "close"
+    AppIconName.Plus -> "plus"
+    AppIconName.Share -> "share"
+    AppIconName.Trash -> "trash"
+    AppIconName.Shuffle -> "shuffle"
+    AppIconName.Pdf -> "doc"
+    AppIconName.Refresh -> "forward"
+    AppIconName.Grip -> "grip"
+    AppIconName.Link -> "link"
+    AppIconName.Edit -> "edit"
     AppIconName.Tuner -> "fork"
     AppIconName.Settings -> "gear"
     AppIconName.Back -> "back"

@@ -31,10 +31,9 @@ fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
     val style = LocalIconStyle.current
     Column {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-        Row(Modifier.fillMaxWidth().height(64.dp).background(p.panel)) {
+        Row(Modifier.fillMaxWidth().height(62.dp).background(p.bg)) {
             listOf(
-                Tab.Home to (AppIconName.Home to "Αρχική"), Tab.Library to (AppIconName.Library to "Βιβλιοθήκη"),
+                Tab.Home to (AppIconName.Songs to "Τραγούδια"),
                 Tab.Tools to (AppIconName.Tuner to "Κούρδισμα"), Tab.Settings to (AppIconName.Settings to "Ρυθμίσεις"),
             ).forEach { (tab, v) ->
                 val on = tab == current

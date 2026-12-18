@@ -16,13 +16,19 @@ import kotlin.math.sin
 class Metronome {
     private val rate = 44100
     @Volatile var bpm = 96
+    /**
+     * One entry per click of the bar: 2 = first beat (high click), 1 = start of a group
+     * (as in 7/8 = 3+2+2), 0 = plain click.
+     */
+    @Volatile var pattern: IntArray = intArrayOf(2, 0, 0, 0)
     @Volatile private var running = false
     private var thread: Thread? = null
     private val _beat = MutableStateFlow(-1)
-    /** 0..3 while playing, -1 when stopped. */
+    /** The click of the bar that sounds now, -1 when stopped. */
     val beat: StateFlow<Int> = _beat
 
     private val accent = click(1760.0)
+    private val group = click(1400.0)
     private val normal = click(1175.0)
 
     private fun click(freq: Double): ShortArray {
@@ -51,16 +57,21 @@ class Metronome {
             var pos = 0L
             var nextBeat = 0L
             var beatIndex = 0
+            var lastSize = pattern.size
             var clickPos = -1
             var clickSrc = accent
             try {
                 while (running) {
                     val period = (rate * 60.0 / bpm).toLong()
+                    // a new time signature starts again from the first beat
+                    if (pattern.size != lastSize) { lastSize = pattern.size; beatIndex = 0 }
                     for (i in chunk.indices) {
                         if (pos == nextBeat) {
-                            clickSrc = if (beatIndex % 4 == 0) accent else normal
+                            val pat = pattern
+                            val inBar = beatIndex % pat.size
+                            clickSrc = when (pat[inBar]) { 2 -> accent; 1 -> group; else -> normal }
                             clickPos = 0
-                            _beat.value = beatIndex % 4
+                            _beat.value = inBar
                             beatIndex++
                             nextBeat += period
                         }

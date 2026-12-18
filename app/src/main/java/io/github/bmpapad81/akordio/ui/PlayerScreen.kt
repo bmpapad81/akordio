@@ -117,7 +117,12 @@ fun PlayerScreen(
     onSettings: ((Settings) -> Settings) -> Unit = {},
     onOpenAllSettings: () -> Unit = {},
     keepScreenOn: Boolean = true,
+    /** Start the video at once (a list is playing). */
+    autoPlay: Boolean = false,
+    /** The video reached its end (the next song of a list opens). */
+    onEnded: () -> Unit = {},
 ) {
+    val ended by androidx.compose.runtime.rememberUpdatedState(onEnded)
     val p = LocalPalette.current
     val prefs = LocalDiagramPrefs.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -243,6 +248,7 @@ fun PlayerScreen(
                         override fun onStateChange(youTubePlayer: YouTubePlayer, state: PlayerConstants.PlayerState) {
                             clock.playing = state == PlayerConstants.PlayerState.PLAYING
                             isPlaying = clock.playing
+                            if (state == PlayerConstants.PlayerState.ENDED) ended()
                         }
 
                         override fun onPlaybackRateChange(youTubePlayer: YouTubePlayer, playbackRate: PlayerConstants.PlaybackRate) {
@@ -252,7 +258,7 @@ fun PlayerScreen(
                     getYouTubePlayerWhenReady(object : YouTubePlayerCallback {
                         override fun onYouTubePlayer(youTubePlayer: YouTubePlayer) {
                             player = youTubePlayer
-                            youTubePlayer.cueVideo(song.videoId, 0f)
+                            if (autoPlay) youTubePlayer.loadVideo(song.videoId, 0f) else youTubePlayer.cueVideo(song.videoId, 0f)
                         }
                     })
                 }

@@ -33,16 +33,30 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Tab { Home, Library, Tools, Settings }
+/** The three bottom tabs. */
+enum class Tab { Home, Tools, Settings }
+
+/** What the song list on the Songs tab shows. */
+sealed interface SongFilter {
+    data object All : SongFilter
+    data object Favorites : SongFilter
+    data class InList(val listId: String) : SongFilter
+}
+
+enum class SongSort(val label: String) {
+    Recent("Πρόσφατα"),
+    Title("Τίτλος"),
+    Artist("Καλλιτέχνης"),
+    Key("Τονικότητα"),
+}
 
 /** Puts [v] back at index [i] (or the end), unless it is already there. */
 private fun <T> List<T>.putBack(i: Int, v: T): List<T> =
     if (v in this) this else toMutableList().apply { add(i.coerceIn(0, size), v) }
 
 sealed interface Screen {
-    /** The three main tabs, chosen with the bottom bar. */
+    /** The main tabs, chosen with the bottom bar. */
     data object Home : Screen
-    data class ListDetail(val listId: String) : Screen
     data class Analyzing(val item: SongItem) : Screen
     data class Player(val song: SavedSong) : Screen
 }
@@ -66,6 +80,10 @@ data class AnalysisState(
     val fraction: Float = 0f,
     val bpm: Float? = null,
     val error: String? = null,
+    /** The song being analysed, or null when nothing runs. */
+    val item: SongItem? = null,
+    /** The finished song, until it is opened or the card is closed. */
+    val done: SavedSong? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -91,6 +109,73 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var recent by mutableStateOf<List<SavedSong>>(emptyList())
         private set
+
+    private val ui = app.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+
+    /** Songs tab: all songs, favourites, or one list. */
+    var filter by mutableStateOf<SongFilter>(SongFilter.All)
+    var sort by mutableStateOf(runCatching { SongSort.valueOf(ui.getString("sort", null) ?: "") }.getOrDefault(SongSort.Recent))
+        private set
+
+    fun changeSort(s: SongSort) {
+        sort = s
+        ui.edit().putString("sort", s.name).apply()
+    }
+
+    /** The last searches, newest first. */
+    var recentSearches by mutableStateOf(ui.getString("searches", "")!!.split('\n').filter { it.isNotBlank() })
+        private set
+
+    private fun rememberSearch(q: String) {
+        recentSearches = (listOf(q) + recentSearches.filterNot { it.equals(q, ignoreCase = true) }).take(8)
+        ui.edit().putString("searches", recentSearches.joinToString("\n")).apply()
+    }
+
+    fun forgetSearch(q: String) {
+        recentSearches = recentSearches - q
+        ui.edit().putString("searches", recentSearches.joinToString("\n")).apply()
+    }
+
+    fun clearSearch() {
+        query = ""
+        results = emptyList()
+        searchError = null
+    }
+
+    /** A YouTube link the user copied and closed with ✕; it is not offered again. */
+    var dismissedLink by mutableStateOf(ui.getString("dismissedLink", null))
+        private set
+
+    fun dismissLink(link: String) {
+        dismissedLink = link
+        ui.edit().putString("dismissedLink", link).apply()
+    }
+
+    /** The songs of the Songs tab, for the current filter and order. */
+    fun visibleSongs(): List<SavedSong> {
+        val songs = when (val f = filter) {
+            SongFilter.All -> allSongs
+            SongFilter.Favorites -> library.favorites.mapNotNull { song(it) }
+            is SongFilter.InList -> return library.lists.firstOrNull { it.id == f.listId }?.videoIds?.mapNotNull { song(it) } ?: emptyList()
+        }
+        return when (sort) {
+            SongSort.Recent -> if (filter == SongFilter.All) songs.sortedByDescending { it.savedAt } else songs
+            SongSort.Title -> songs.sortedBy { it.title.lowercase() }
+            SongSort.Artist -> songs.sortedBy { it.artist.lowercase() }
+            SongSort.Key -> songs.sortedBy { it.key }
+        }
+    }
+
+    /** Songs on the phone whose title or artist match the search text. */
+    fun libraryMatches(q: String): List<SavedSong> {
+        val t = q.trim().lowercase()
+        if (t.length < 2) return emptyList()
+        val plain = strip(t)
+        return allSongs.filter { strip(it.title.lowercase()).contains(plain) || strip(it.artist.lowercase()).contains(plain) }.take(5)
+    }
+
+    private fun strip(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
     private val _analysis = MutableStateFlow(AnalysisState())
     val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
@@ -204,17 +289,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         lib.copy(lists = lib.lists.map { if (it.id == listId && songId !in it.videoIds) it.copy(videoIds = it.videoIds + songId) else it })
     }
 
-    fun removeFromList(listId: String, songId: String) = updateLibrary { lib ->
-        lib.copy(lists = lib.lists.map { if (it.id == listId) it.copy(videoIds = it.videoIds - songId) else it })
+    fun removeFromList(listId: String, songId: String) {
+        val index = library.lists.firstOrNull { it.id == listId }?.videoIds?.indexOf(songId) ?: -1
+        if (index < 0) return
+        updateLibrary { lib ->
+            lib.copy(lists = lib.lists.map { if (it.id == listId) it.copy(videoIds = it.videoIds - songId) else it })
+        }
+        homeUndo = HomeUndo("Βγήκε από τη λίστα") {
+            updateLibrary { lib ->
+                lib.copy(lists = lib.lists.map { if (it.id == listId) it.copy(videoIds = it.videoIds.putBack(index, songId)) else it })
+            }
+        }
+    }
+
+    /** Moves a song inside a list, for the order of a rehearsal or a gig. */
+    fun moveInList(listId: String, from: Int, to: Int) = updateLibrary { lib ->
+        lib.copy(lists = lib.lists.map { l ->
+            if (l.id != listId || from !in l.videoIds.indices || to !in l.videoIds.indices) l
+            else l.copy(videoIds = l.videoIds.toMutableList().apply { add(to, removeAt(from)) })
+        })
+    }
+
+    fun renameList(listId: String, name: String) = updateLibrary { lib ->
+        lib.copy(lists = lib.lists.map { if (it.id == listId) it.copy(name = name) else it })
     }
 
     fun deleteList(listId: String) {
+        val before = library
+        val list = before.lists.firstOrNull { it.id == listId } ?: return
+        val index = before.lists.indexOf(list)
         updateLibrary { lib -> lib.copy(lists = lib.lists.filterNot { it.id == listId }) }
-        if ((screen as? Screen.ListDetail)?.listId == listId) screen = Screen.Home
+        if ((filter as? SongFilter.InList)?.listId == listId) filter = SongFilter.All
+        homeUndo = HomeUndo("Η λίστα «${list.name}» διαγράφηκε") {
+            updateLibrary { lib -> lib.copy(lists = lib.lists.toMutableList().apply { add(index.coerceIn(0, size), list) }) }
+        }
     }
 
-    fun openList(listId: String) {
-        screen = Screen.ListDetail(listId)
+    // ---------- playing a list in order ----------
+
+    /** Songs of the list being played, and where we are in it. */
+    private var queue: List<String> = emptyList()
+    private var queuePos = 0
+
+    /** Opens the first song of a list; the next one opens when a video ends. */
+    fun playList(listId: String, shuffle: Boolean = false) {
+        val ids = library.lists.firstOrNull { it.id == listId }?.videoIds?.filter { song(it) != null } ?: return
+        if (ids.isEmpty()) return
+        queue = if (shuffle) ids.shuffled() else ids
+        queuePos = 0
+        song(queue[0])?.let { openSaved(it, keepQueue = true) }
+    }
+
+    /** True while the songs of a list play one after the other. */
+    val playingList: Boolean get() = queue.isNotEmpty()
+
+    /** The video of the song screen ended: on to the next song of the list, if one is playing. */
+    fun songEnded() {
+        if (queue.isEmpty() || queuePos + 1 >= queue.size) return
+        queuePos++
+        song(queue[queuePos])?.let { openSaved(it, keepQueue = true) }
     }
 
     fun search() {
@@ -228,6 +361,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         searchError = null
         viewModelScope.launch {
             try {
+                rememberSearch(q)
                 results = withContext(Dispatchers.IO) { YouTubeRepo.search(q) }
                 if (results.isEmpty()) searchError = "Δεν βρέθηκε κάτι. Δοκίμασε άλλες λέξεις."
             } catch (e: Exception) {
@@ -250,9 +384,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun openSaved(song: SavedSong) {
+    fun openSaved(song: SavedSong, keepQueue: Boolean = false) {
+        if (!keepQueue) queue = emptyList()
         unhide(song.videoId)
-        returnTo = screen as? Screen.ListDetail ?: Screen.Home
+        returnTo = Screen.Home
         screen = Screen.Player(song)
     }
 
@@ -260,8 +395,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
             if (saved != null) {
-                unhide(saved.videoId)
-                screen = Screen.Player(saved)
+                openSaved(saved)
+            } else if (_analysis.value.item?.videoId == item.videoId && _analysis.value.error == null) {
+                // already being analysed: show its progress
+                screen = Screen.Analyzing(item)
             } else {
                 startAnalysis(item)
             }
@@ -269,18 +406,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Analyses the song again; with [keepEdits] the user's corrections are put back on the new beats. */
-    fun reanalyze(song: SavedSong, keepEdits: Boolean = false, method: AnalysisMethod = settings.analysisMethod) {
+    fun reanalyze(song: SavedSong, keepEdits: Boolean = false, method: AnalysisMethod = settings.analysisMethod, show: Boolean = true) {
         startAnalysis(
             SongItem(song.url, song.videoId, song.title, song.artist, song.durationSec, song.thumbnail),
             keepFrom = song.takeIf { keepEdits && it.editCount > 0 },
             method = method,
+            show = show,
         )
     }
 
-    private fun startAnalysis(item: SongItem, keepFrom: SavedSong? = null, method: AnalysisMethod = settings.analysisMethod) {
+    /**
+     * Analyses a song. It goes on in the background when the user leaves the analysis screen;
+     * Home shows its progress, and the song opens by itself only if its screen is still open.
+     */
+    private fun startAnalysis(item: SongItem, keepFrom: SavedSong? = null, method: AnalysisMethod = settings.analysisMethod, show: Boolean = true) {
         job?.cancel()
-        screen = Screen.Analyzing(item)
-        _analysis.value = AnalysisState(title = item.title, artist = item.artist)
+        queue = emptyList()
+        if (show) screen = Screen.Analyzing(item)
+        _analysis.value = AnalysisState(title = item.title, artist = item.artist, item = item)
         job = viewModelScope.launch(Dispatchers.Default) {
             try {
                 val audio = YouTubeRepo.audioFor(item.url)
@@ -327,11 +470,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     method = if (usedAi) "ai" else "classic",
                 ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
                 withContext(Dispatchers.IO) { store.save(song) }
-                _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm)
                 withContext(Dispatchers.Main) {
                     unhide(song.videoId)
-                    screen = Screen.Player(song)
                     refreshRecent()
+                    if ((screen as? Screen.Analyzing)?.item?.videoId == item.videoId) {
+                        _analysis.value = AnalysisState()
+                        openSaved(song)
+                    } else {
+                        _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm, done = song)
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -341,11 +488,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Leaves the song or analysis screen; an analysis goes on in the background. */
     fun back() {
-        job?.cancel()
+        if (screen is Screen.Player) queue = emptyList()
         screen = if (screen is Screen.Player) returnTo else Screen.Home
         returnTo = Screen.Home
         refreshRecent()
+    }
+
+    /** "Ακύρωση" on the analysis screen or card. */
+    fun cancelAnalysis() {
+        job?.cancel()
+        job = null
+        _analysis.value = AnalysisState()
+        if (screen is Screen.Analyzing) screen = Screen.Home
+    }
+
+    /** Opens the analysis screen from the card on Home, or the finished song. */
+    fun openAnalysis() {
+        val st = _analysis.value
+        st.done?.let { _analysis.value = AnalysisState(); openSaved(it); return }
+        st.item?.let { screen = Screen.Analyzing(it) }
+    }
+
+    /** Closes the card of a finished (or failed) analysis. */
+    fun dismissAnalysis() {
+        if (_analysis.value.done != null || _analysis.value.error != null) _analysis.value = AnalysisState()
     }
 
     // ---------- settings ----------

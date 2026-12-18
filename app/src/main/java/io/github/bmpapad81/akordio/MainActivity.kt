@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -38,8 +39,6 @@ import io.github.bmpapad81.akordio.ui.AkordioTheme
 import io.github.bmpapad81.akordio.ui.AnalysisScreen
 import io.github.bmpapad81.akordio.ui.BottomBar
 import io.github.bmpapad81.akordio.ui.HomeScreen
-import io.github.bmpapad81.akordio.ui.LibraryScreen
-import io.github.bmpapad81.akordio.ui.ListDetailScreen
 import io.github.bmpapad81.akordio.ui.LocalPalette
 import io.github.bmpapad81.akordio.ui.PdfDialogs
 import io.github.bmpapad81.akordio.ui.PdfPreviewScreen
@@ -74,11 +73,13 @@ class MainActivity : ComponentActivity() {
                 vm.checkBackupReminder()
             }
         }
+        // no start screen when the app opens from "Κοινοποίηση" of another app
+        val shared = intent?.action == Intent.ACTION_SEND
         setContent {
             AkordioTheme(vm.settings) {
                 val p = LocalPalette.current
-                var splash by remember { mutableStateOf(firstStart) }
-                LaunchedEffect(Unit) { delay(3000); splash = false }
+                var splash by remember { mutableStateOf(firstStart && !shared) }
+                LaunchedEffect(Unit) { delay(1200); splash = false }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -90,26 +91,13 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.weight(1f)) {
                                 when (vm.tab) {
                                     Tab.Home -> HomeScreen(vm)
-                                    Tab.Library -> LibraryScreen(vm)
-                                    Tab.Tools -> ToolsScreen()
+                                    Tab.Tools -> ToolsScreen(vm.settings.instrument)
                                     Tab.Settings -> SettingsScreen(vm)
                                 }
                             }
-                            if (vm.tab == Tab.Home) {
-                                Text(
-                                    buildAnnotatedString {
-                                        append("Φτιαγμένο από ")
-                                        withStyle(SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(AUTHOR) }
-                                    },
-                                    color = p.dim, fontSize = 12.sp, textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                                )
-                            }
+                            // back from another tab goes to Τραγούδια first
+                            BackHandler(enabled = vm.tab != Tab.Home) { vm.tab = Tab.Home }
                             BottomBar(vm.tab) { vm.tab = it }
-                        }
-                        is Screen.ListDetail -> {
-                            BackHandler { vm.back() }
-                            ListDetailScreen(vm, s.listId)
                         }
                         is Screen.Analyzing -> {
                             BackHandler { vm.back() }
@@ -119,27 +107,27 @@ class MainActivity : ComponentActivity() {
                             BackHandler { vm.back() }
                             val id = s.song.videoId
                             val covered = vm.preview != null || vm.settingsOverlay
-                            PlayerScreen(
-                                s.song,
-                                onBack = vm::back,
-                                onReanalyze = { keep, method -> vm.reanalyze(s.song, keep, method) },
-                                isFavorite = vm.isFavorite(id),
-                                onToggleFavorite = { vm.toggleFavorite(id) },
-                                lists = vm.library.lists,
-                                onAddToList = { vm.addToList(it, id) },
-                                onCreateListAndAdd = { vm.createList(it, id) },
-                                onExportPdf = { t, c -> vm.requestPdf(s.song, t, c) },
-                                onSaveChords = { vm.saveChords(s.song, it) },
-                                onResetEdits = { vm.resetEdits(s.song) },
-                                settings = vm.settings,
-                                onSettings = vm::updateSettings,
-                                onOpenAllSettings = { vm.settingsOverlay = true },
-                                keepScreenOn = vm.settings.keepScreenOn && !covered,
-                            )
-                            PdfDialogs(vm)
-                            vm.preview?.let { pv ->
-                                BackHandler { vm.closePreview() }
-                                PdfPreviewScreen(vm, pv)
+                            // a new player for each song, so the next song of a list loads its own video
+                            key(id) {
+                                PlayerScreen(
+                                    s.song,
+                                    onBack = vm::back,
+                                    onReanalyze = { keep, method -> vm.reanalyze(s.song, keep, method) },
+                                    isFavorite = vm.isFavorite(id),
+                                    onToggleFavorite = { vm.toggleFavorite(id) },
+                                    lists = vm.library.lists,
+                                    onAddToList = { vm.addToList(it, id) },
+                                    onCreateListAndAdd = { vm.createList(it, id) },
+                                    onExportPdf = { t, c -> vm.requestPdf(s.song, t, c) },
+                                    onSaveChords = { vm.saveChords(s.song, it) },
+                                    onResetEdits = { vm.resetEdits(s.song) },
+                                    settings = vm.settings,
+                                    onSettings = vm::updateSettings,
+                                    onOpenAllSettings = { vm.settingsOverlay = true },
+                                    keepScreenOn = vm.settings.keepScreenOn && !covered,
+                                    autoPlay = vm.playingList,
+                                    onEnded = vm::songEnded,
+                                )
                             }
                             if (vm.settingsOverlay) {
                                 BackHandler { vm.settingsOverlay = false }
@@ -150,8 +138,19 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    // the chord sheet opens from the song screen or from a song's sheet on Τραγούδια
+                    PdfDialogs(vm)
+                    vm.preview?.let { pv ->
+                        BackHandler { vm.closePreview() }
+                        PdfPreviewScreen(vm, pv)
+                    }
                     UpdateDialogs(vm)
-                    if (splash) SplashScreen(vm.versionName)
+                    if (splash) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { splash = false }
+                        ) { SplashScreen(vm.versionName) }
+                    }
                 }
             }
         }

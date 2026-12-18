@@ -19,7 +19,7 @@ import kotlin.math.sqrt
 data class TunerReading(
     /** Detected frequency in Hz, or null when nothing clear is heard. */
     val hz: Float? = null,
-    /** Index 0..5 of the closest guitar string (E A D G B e). */
+    /** Index of the closest string of the chosen tuning (0 = the lowest). */
     val string: Int = 1,
     /** Distance from that string's note, in cents (−50..+50). */
     val cents: Float = 0f,
@@ -27,6 +27,10 @@ data class TunerReading(
 
 /** Listens to the microphone and finds the pitch with the YIN method. Nothing is recorded or saved. */
 class Tuner {
+    /** MIDI notes of the open strings to tune to, lowest first. */
+    @Volatile var targets: IntArray = STRINGS
+    /** A string the user picked: only that one is shown. Null finds the string by itself. */
+    @Volatile var locked: Int? = null
     private val rate = 44100
     private val size = 4096
     private val _reading = MutableStateFlow(TunerReading())
@@ -61,9 +65,11 @@ class Tuner {
                         _reading.value = _reading.value.copy(hz = null)
                     } else {
                         val midi = 69 + 12 * log2(hz / 440.0)
+                        val t = targets
                         var best = 0
-                        for (s in STRINGS.indices) if (abs(midi - STRINGS[s]) < abs(midi - STRINGS[best])) best = s
-                        val cents = ((midi - STRINGS[best]) * 100).toFloat().coerceIn(-50f, 50f)
+                        for (s in t.indices) if (abs(midi - t[s]) < abs(midi - t[best])) best = s
+                        locked?.let { if (it in t.indices) best = it }
+                        val cents = ((midi - t[best]) * 100).toFloat().coerceIn(-50f, 50f)
                         _reading.value = TunerReading(hz.toFloat(), best, cents)
                     }
                 }
