@@ -5,6 +5,17 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.font.FontFamily
+import io.github.bmpapad81.akordio.audio.Voice
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,9 +198,10 @@ private fun Picker(label: String, value: String, options: List<String>, onPick: 
 
 @Composable
 private fun TunerPane(instrument: Instrument, active: Boolean) {
-    val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     val tuner = remember { Tuner() }
     val initial = when (instrument) {
         Instrument.Bouzouki4 -> 5
@@ -199,7 +211,14 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
     }
     var tuningIdx by rememberSaveable { mutableIntStateOf(initial) }
     var locked by rememberSaveable { mutableStateOf<Int?>(null) }
+    var look by remember {
+        mutableStateOf(TunerLook.entries.getOrElse(prefs.getInt("tunerLook", 0)) { TunerLook.Laser })
+    }
+    var voiceOn by remember { mutableStateOf(prefs.getBoolean("tunerVoice", false)) }
+    var noiseOn by remember { mutableStateOf(prefs.getBoolean("tunerNoise", true)) }
+    var voiceMissing by remember { mutableStateOf(false) }
     val tuning = TUNINGS[tuningIdx]
+    val pairs = tuningIdx == 5 || tuningIdx == 6
     tuner.targets = tuning.notes
     tuner.locked = locked
 
@@ -207,81 +226,255 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
         if (active) tuner.start(scope)
         onDispose { tuner.stop() }
     }
+    val voice = remember(voiceOn) { if (voiceOn) Voice(context) { voiceMissing = true } else null }
+    DisposableEffect(voice) { onDispose { voice?.close() } }
 
     val r by tuner.reading.collectAsState()
     val heard = r.hz != null
     val string = r.string.coerceIn(0, tuning.notes.size - 1)
     val shown = locked ?: string
-    val inTune = heard && abs(r.cents) <= 5
-    val color = when {
-        !heard -> p.muted
-        inTune -> p.accent
-        else -> Color(0xFFF2B84B)
-    }
-    val needle by animateFloatAsState(if (heard) r.cents else 0f, label = "needle")
-    var wasInTune by remember { mutableStateOf(false) }
-    LaunchedEffect(inTune) {
-        if (inTune && !wasInTune) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        wasInTune = inTune
-    }
-
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(18.dp))
-        Picker("Κούρδισμα", tuning.name, TUNINGS.map { it.name }) { tuningIdx = it; locked = null }
-        Spacer(Modifier.weight(0.6f))
-        Text(
-            Tuner.noteName(tuning.notes[shown]), color = color, fontSize = 130.sp,
-            fontWeight = FontWeight.Black, lineHeight = 130.sp,
-        )
-        // the gauge: a half circle, green in the middle, the needle shows how far off the note is
-        Canvas(Modifier.width(280.dp).height(150.dp)) {
-            val stroke = 10.dp.toPx()
-            val rad = size.width / 2 - stroke
-            val c = Offset(size.width / 2, size.height - stroke)
-            val box = Size(rad * 2, rad * 2)
-            val tl = Offset(c.x - rad, c.y - rad)
-            drawArc(p.line, 180f, 180f, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
-            drawArc(p.accent, 262f, 16f, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
-            val a = (270f + needle / 50f * 80f) * PI.toFloat() / 180f
-            val tip = Offset(c.x + cos(a) * (rad - 14.dp.toPx()), c.y + sin(a) * (rad - 14.dp.toPx()))
-            drawLine(if (heard) p.text else p.dim, c, tip, 4.dp.toPx(), StrokeCap.Round)
-            drawCircle(if (heard) p.text else p.dim, 7.dp.toPx(), c)
+    // a little stickiness, so a note right on the edge does not flicker or buzz again and again
+    val hold = remember { booleanArrayOf(false) }
+    val inTune = heard && abs(r.cents) <= (if (hold[0]) 8f else 5f)
+    hold[0] = inTune
+    val cents by animateFloatAsState(if (heard) r.cents else 0f, label = "cents")
+    val done = remember(tuningIdx) { mutableStateListOf<Int>() }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(inTune, shown) {
+        if (inTune) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (shown !in done) done.add(shown)
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(900))
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            when {
-                !heard -> "Παίξε μια χορδή"
-                inTune -> "Κουρδισμένη ✓"
-                r.cents < 0 -> "${r.cents.roundToInt()} · σφίξε λίγο"
-                else -> "+${r.cents.roundToInt()} · χαλάρωσε λίγο"
-            },
-            color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.weight(0.5f))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            tuning.notes.forEachIndexed { i, midi ->
-                val on = if (locked != null) locked == i else heard && i == string
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape)
-                        .background(if (on) p.accent else p.panel)
-                        .then(if (locked == i) Modifier.border(2.dp, p.text, CircleShape) else Modifier)
-                        .clickable { locked = if (locked == i) null else i },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(Tuner.noteName(midi), color = if (on) p.onAccent else p.muted, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+    // the voice waits until the note is steady, and does not repeat itself too often
+    val cue = when {
+        !heard -> null
+        inTune -> "εντάξει"
+        r.cents < -15 -> "σφίξε"
+        r.cents < 0 -> "σφίξε λίγο"
+        r.cents > 15 -> "χαλάρωσε"
+        else -> "χαλάρωσε λίγο"
+    }
+    var lastCue by remember { mutableStateOf<String?>(null) }
+    var lastAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(cue, voice) {
+        if (cue == null || voice == null) return@LaunchedEffect
+        delay(700)
+        val now = System.currentTimeMillis()
+        if (cue != lastCue || now - lastAt > 3500) {
+            voice.say(cue); lastCue = cue; lastAt = now
+        }
+    }
+    val spin = rememberInfiniteTransition(label = "spin")
+    val phase by spin.animateFloat(
+        0f, 2f * PI.toFloat(), infiniteRepeatable(tween(if (heard) 1600 else 5000, easing = LinearEasing)), label = "phase",
+    )
+    val frame = TunerFrame(tuning.notes.size, shown, done.toSet(), heard, inTune, cents, phase, flash.value, pairs)
+    val noisy = noiseOn && r.noisy && !heard
+
+    Column(Modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            NeonMenuChip(tuning.name, TUNINGS.map { it.name }, tuningIdx) { tuningIdx = it; locked = null }
+            LookChip(look, voiceOn, noiseOn,
+                onLook = { look = it; prefs.edit().putInt("tunerLook", it.ordinal).apply() },
+                onNoise = { noiseOn = it; prefs.edit().putBoolean("tunerNoise", it).apply() },
+            )
+            NeonChip(if (voiceOn) "🔊 Φωνή" else "🔈 Φωνή", on = voiceOn) {
+                voiceOn = !voiceOn; voiceMissing = false
+                prefs.edit().putBoolean("tunerVoice", voiceOn).apply()
+            }
+        }
+        if (voiceOn && voiceMissing) {
+            Text(
+                "Το κινητό δεν έχει ελληνική φωνή. Πρόσθεσέ τη από τις ρυθμίσεις του κινητού (Μετατροπή κειμένου σε ομιλία).",
+                color = Neon.amber, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Neon.space)
+                .border(1.dp, Neon.cyan.copy(alpha = 0.18f), RoundedCornerShape(26.dp)),
+        ) {
+            Canvas(Modifier.fillMaxSize()) { neonGrid() }
+            Column(Modifier.fillMaxSize().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val noteCol = if (inTune) Neon.mint else Neon.ice
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        Tuner.noteName(tuning.notes[shown]), color = if (heard || locked != null) noteCol else Neon.label,
+                        fontSize = 58.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp,
+                        style = androidx.compose.ui.text.TextStyle(
+                            shadow = androidx.compose.ui.graphics.Shadow(if (inTune) Neon.green else Neon.cyan, blurRadius = 30f),
+                        ),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.padding(bottom = 8.dp)) {
+                        Text(
+                            if (heard) "%.1f Hz".format(r.hz) else "${tuning.notes.size - shown}η χορδή",
+                            color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            when {
+                                !heard -> if (locked != null) "κλειδωμένη" else "αυτόματο"
+                                inTune -> "0 cents · LOCKED"
+                                else -> "%+d cents · %dη χορδή".format(r.cents.roundToInt(), tuning.notes.size - shown)
+                            },
+                            color = when { !heard -> Neon.label; inTune -> Neon.mint; r.cents < 0 -> Neon.amber; else -> Neon.blue },
+                            fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) {
+                    when (look) {
+                        TunerLook.Laser -> LaserView(frame)
+                        TunerLook.Planet -> PlanetView(frame)
+                        TunerLook.Hologram -> HologramView(frame)
+                    }
+                    if (look == TunerLook.Laser) {
+                        // tap a beam to lock that string
+                        Row(Modifier.fillMaxSize()) {
+                            tuning.notes.indices.forEach { i ->
+                                Box(Modifier.weight(1f).fillMaxHeight().clickable { locked = if (locked == i) null else i })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                StringRow(tuning.notes, shown, done, locked, heard, circles = look != TunerLook.Laser) {
+                    locked = if (locked == it) null else it
+                }
+                Spacer(Modifier.height(10.dp))
+                val (msg, col) = when {
+                    !heard -> "Παίξε μια χορδή" to Neon.label
+                    inTune -> "✓ ΚΟΥΡΔΙΣΤΗΚΕ" to Neon.mint
+                    r.cents < -15 -> "↑ ΣΦΙΞΕ" to Neon.amber
+                    r.cents < 0 -> "↑ ΣΦΙΞΕ ΛΙΓΟ" to Neon.amber
+                    r.cents > 15 -> "↓ ΧΑΛΑΡΩΣΕ" to Neon.blue
+                    else -> "↓ ΧΑΛΑΡΩΣΕ ΛΙΓΟ" to Neon.blue
+                }
+                Text(
+                    msg, color = col, fontSize = 22.sp, fontWeight = FontWeight.Black,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(col.copy(alpha = 0.8f), blurRadius = 24f),
+                    ),
+                )
+                if (noisy) {
+                    Row(
+                        Modifier.padding(top = 10.dp, start = 14.dp, end = 14.dp).fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp)).background(Neon.amber.copy(alpha = 0.08f))
+                            .border(1.dp, Neon.amber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("⚠", color = Neon.amber, fontSize = 18.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Πολύς θόρυβος γύρω", color = Color(0xFFFDE68A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("Φέρε το κινητό πιο κοντά στο όργανο", color = Color(0xFFCBB26A), fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            when {
-                locked != null -> "${tuning.notes.size - locked!!}η χορδή · κλειδωμένη · πάτα ξανά για αυτόματο"
-                heard -> "${tuning.notes.size - string}η χορδή · %.1f Hz".format(r.hz)
-                else -> "Βρίσκει μόνο του τη χορδή · πάτα μία για να την κλειδώσεις"
-            },
-            color = p.dim, fontSize = 12.sp, textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.weight(0.6f))
+    }
+}
+
+/** Note names under the picture: under each beam for the laser, round buttons for the other looks. */
+@Composable
+private fun StringRow(
+    notes: IntArray, shown: Int, done: List<Int>, locked: Int?, heard: Boolean, circles: Boolean, onTap: (Int) -> Unit,
+) {
+    if (!circles) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+            notes.forEachIndexed { i, midi ->
+                val col = when { i == shown && (heard || locked != null) -> Neon.ice; i in done -> Neon.mint; else -> Neon.idle }
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onTap(i) }.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        Tuner.noteName(midi) + if (locked == i) " 🔒" else "", color = col, fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+        }
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        notes.forEachIndexed { i, midi ->
+            val on = i == shown && (heard || locked != null)
+            val edge = when { on -> Neon.cyan; i in done -> Neon.green; else -> Neon.cyan.copy(alpha = 0.3f) }
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (on) Neon.cyan.copy(alpha = 0.18f) else Color.Transparent)
+                    .border(if (locked == i) 2.5.dp else 1.5.dp, if (locked == i) Neon.ice else edge, CircleShape)
+                    .clickable { onTap(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    Tuner.noteName(midi), color = when { on -> Neon.ice; i in done -> Neon.mint; else -> Neon.label },
+                    fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeonChip(text: String, on: Boolean = false, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Text(
+        text, color = if (on) p.accent else p.muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp))
+            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun NeonMenuChip(value: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        NeonChip("$value ▾") { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, o ->
+                DropdownMenuItem(
+                    text = { Text(if (i == selected) "✓ $o" else o, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = { open = false; onPick(i) },
+                )
+            }
+        }
+    }
+}
+
+/** "✦ Λέιζερ": choose the look, and switch the noise warning on or off. */
+@Composable
+private fun LookChip(look: TunerLook, voiceOn: Boolean, noiseOn: Boolean, onLook: (TunerLook) -> Unit, onNoise: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        NeonChip("✦ ${look.label}") { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text("Εμφάνιση", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            TunerLook.entries.forEach { l ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text((if (l == look) "◉ " else "○ ") + l.label, fontWeight = FontWeight.Bold)
+                            Text(l.note, fontSize = 12.sp)
+                        }
+                    },
+                    onClick = { open = false; onLook(l) },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text((if (noiseOn) "☑ " else "☐ ") + "Προειδοποίηση για θόρυβο") },
+                onClick = { onNoise(!noiseOn) },
+            )
+        }
     }
 }
 

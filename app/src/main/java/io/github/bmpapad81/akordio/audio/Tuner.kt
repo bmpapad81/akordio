@@ -23,6 +23,8 @@ data class TunerReading(
     val string: Int = 1,
     /** Distance from that string's note, in cents (−50..+50). */
     val cents: Float = 0f,
+    /** Loud sound without a clear note for a while: noise around, or several notes at once. */
+    val noisy: Boolean = false,
 )
 
 /** Listens to the microphone and finds the pitch with the YIN method. Nothing is recorded or saved. */
@@ -48,6 +50,7 @@ class Tuner {
             )
             val buf = ShortArray(size)
             val x = FloatArray(size)
+            var unclear = 0
             try {
                 rec.startRecording()
                 while (isActive) {
@@ -61,8 +64,11 @@ class Tuner {
                     for (i in 0 until size) { x[i] = buf[i] / 32768f; rms += x[i] * x[i] }
                     rms = sqrt(rms / size)
                     val hz = if (rms > 0.01) yin(x) else null
+                    // about a second of loud sound with no clear note counts as noise
+                    unclear = if (hz == null && rms > 0.02) unclear + 1 else if (hz != null || rms < 0.005) 0 else unclear
+                    val noisy = unclear >= 10
                     if (hz == null) {
-                        _reading.value = _reading.value.copy(hz = null)
+                        _reading.value = _reading.value.copy(hz = null, noisy = noisy)
                     } else {
                         val midi = 69 + 12 * log2(hz / 440.0)
                         val t = targets
@@ -70,7 +76,7 @@ class Tuner {
                         for (s in t.indices) if (abs(midi - t[s]) < abs(midi - t[best])) best = s
                         locked?.let { if (it in t.indices) best = it }
                         val cents = ((midi - t[best]) * 100).toFloat().coerceIn(-50f, 50f)
-                        _reading.value = TunerReading(hz.toFloat(), best, cents)
+                        _reading.value = TunerReading(hz.toFloat(), best, cents, false)
                     }
                 }
             } finally {
