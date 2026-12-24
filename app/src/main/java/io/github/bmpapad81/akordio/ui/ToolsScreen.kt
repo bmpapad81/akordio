@@ -72,6 +72,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.github.bmpapad81.akordio.audio.ChordListener
+import io.github.bmpapad81.akordio.MainViewModel
+import io.github.bmpapad81.akordio.data.MicSongs
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import io.github.bmpapad81.akordio.audio.Metronome
 import io.github.bmpapad81.akordio.audio.Tuner
 import io.github.bmpapad81.akordio.music.Instrument
@@ -111,15 +118,15 @@ private val PAGES = listOf("Κουρδιστήρι", "Συγχορδίες", "Μ
 
 /** The "Κούρδισμα" tab: tuner, chords heard by the microphone, metronome. Swipe between them. */
 @Composable
-fun ToolsScreen(instrument: Instrument = Instrument.Guitar) {
-    val p = LocalPalette.current
+fun ToolsScreen(vm: MainViewModel) {
     val context = LocalContext.current
     remember { ToolPrefs.init(context) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides neonPalette()) { ToolsBody(instrument) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides neonPalette()) { ToolsBody(vm) }
 }
 
 @Composable
-private fun ToolsBody(instrument: Instrument) {
+private fun ToolsBody(vm: MainViewModel) {
+    val instrument = vm.settings.instrument
     val p = LocalPalette.current
     val pager = rememberPagerState { PAGES.size }
     val scope = rememberCoroutineScope()
@@ -149,7 +156,7 @@ private fun ToolsBody(instrument: Instrument) {
             Box(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 when (page) {
                     0 -> MicGate("Το κουρδιστήρι") { TunerPane(instrument, active) }
-                    1 -> MicGate("Η αναγνώριση συγχορδιών") { ChordsPane(active) }
+                    1 -> MicGate("Η αναγνώριση συγχορδιών") { ChordsPane(vm, active) }
                     else -> MetronomePane()
                 }
             }
@@ -497,16 +504,34 @@ private fun NeonPanel(modifier: Modifier = Modifier, content: @Composable () -> 
 private fun glowStyle(c: Color, r: Float = 26f) = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(c, blurRadius = r))
 
 @Composable
-private fun ChordsPane(active: Boolean) {
+private fun ChordsPane(vm: MainViewModel, active: Boolean) {
     val prefs = LocalDiagramPrefs.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listener = remember { ChordListener(context.applicationContext) }
-    DisposableEffect(active) {
+    val listener = remember { MicSession.listener(context) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    // listens only while this page shows; stops when the app goes to the background
+    DisposableEffect(active, owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (active) listener.start(scope)
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> listener.stop()
+                else -> {}
+            }
+        }
         if (active) listener.start(scope)
-        onDispose { listener.stop() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs); listener.stop() }
     }
     val h by listener.heard.collectAsState()
+    // which saved song is playing: compared every few seconds, in any key
+    val profiles = remember(vm.allSongs) { vm.allSongs.map { MicSongs.profile(it.chords, it) } }
+    var matches by remember { mutableStateOf<List<MicSongs.Match>>(emptyList()) }
+    val tick = h.recent.size / 6 + (if (h.recent.size >= 120) (System.currentTimeMillis() / 3000).toInt() else 0)
+    LaunchedEffect(tick, profiles) {
+        val heard = h.recent
+        matches = withContext(Dispatchers.Default) { MicSongs.match(heard, profiles) }
+    }
     val chord = h.chord ?: h.trail.lastOrNull()
     val live = h.chord != null
     val look = ToolPrefs.look
@@ -516,7 +541,10 @@ private fun ChordsPane(active: Boolean) {
     val sure by animateFloatAsState(if (live) h.confidence.coerceIn(0f, 1f) else 0.25f, label = "sure")
 
     Column(Modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             val status = when {
                 h.error != null -> h.error!!
                 h.loading -> "Φορτώνει το μοντέλο…"
@@ -529,7 +557,12 @@ private fun ChordsPane(active: Boolean) {
                     .border(1.dp, if (live) Color(0x80EF4444) else Neon.cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            if (!h.recording) NeonChip("● Καταγραφή") { listener.startRecording() }
             LookChip()
+        }
+        if (h.recording) {
+            Spacer(Modifier.height(10.dp))
+            RecordingBar(h.recorded) { MicSession.finish(listener.stopRecording()) }
         }
         Spacer(Modifier.height(10.dp))
         NeonPanel(Modifier.weight(1f)) {
@@ -607,8 +640,212 @@ private fun ChordsPane(active: Boolean) {
                 )
             }
         }
+        if (matches.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            MatchCard(matches) { vm.openSaved(it) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "🔎 Τι τραγούδι είναι;", color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                .border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .clickable { identifySong(context) { listener.stop() } }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
         Spacer(Modifier.height(10.dp))
     }
+    MicSession.pending?.let { steps ->
+        if (vm.preview == null) RecordingSheet(vm, steps)
+    }
+}
+
+/** The microphone page's listener, kept while the app runs, so a recording survives a change of tab. */
+private object MicSession {
+    private var l: ChordListener? = null
+    fun listener(context: android.content.Context): ChordListener =
+        l ?: ChordListener(context.applicationContext).also { l = it }
+
+    /** A finished recording waiting to be saved, exported or thrown away. */
+    var pending by mutableStateOf<List<String>?>(null)
+    var title by mutableStateOf("")
+
+    fun finish(steps: List<String>) {
+        val clean = MicSongs.clean(steps)
+        if (clean.isEmpty()) return
+        val d = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale("el", "GR")).format(java.util.Date())
+        title = "Καταγραφή $d"
+        pending = clean
+    }
+
+    fun done() { pending = null }
+}
+
+@Composable
+private fun RecordingBar(steps: Int, onStop: () -> Unit) {
+    val red = Color(0xFFEF4444)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(red.copy(alpha = 0.08f))
+            .border(1.dp, red.copy(alpha = 0.45f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(red))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("ΚΑΤΑΓΡΑΦΗ · ${MicSongs.time(steps)}", color = Color(0xFFFECACA), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+            Text("μόνο συγχορδίες, όχι ήχος", color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        }
+        Text(
+            "■ Τέλος", color = Color(0xFF450A0A), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFFCA5A5)).clickable(onClick = onStop)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun MatchCard(matches: List<MicSongs.Match>, onOpen: (io.github.bmpapad81.akordio.data.SavedSong) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Neon.space)
+            .border(1.dp, Neon.cyan.copy(alpha = 0.3f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text("// ΜΟΙΑΖΕΙ ΜΕ", color = Color(0xFF5EEAD4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+        matches.forEach { m ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(m.song) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.song.title, color = Neon.ice, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(
+                        listOfNotNull(m.song.artist.takeIf { it.isNotBlank() },
+                            if (m.semitones != 0) "σε άλλο τόνο (${if (m.semitones > 0) "+" else ""}${m.semitones})" else null)
+                            .joinToString(" · "),
+                        color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                    )
+                }
+                val pct = (m.score * 100).roundToInt()
+                Text("$pct%", color = if (pct >= 75) Color(0xFF86EFAC) else Neon.label, fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/** Opens the phone's own song recognition (Google's, or Shazam); false if there is none. */
+private fun identifySong(context: android.content.Context, beforeOpen: () -> Unit) {
+    val pm = context.packageManager
+    val tries = listOf(
+        android.content.Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH"),
+        pm.getLaunchIntentForPackage("com.shazam.android"),
+    )
+    for (i in tries) {
+        if (i == null || i.resolveActivity(pm) == null) continue
+        beforeOpen()
+        val ok = runCatching { context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        if (ok) {
+            android.widget.Toast.makeText(
+                context, "Όταν βρεθεί, πάτα «Κοινοποίηση» → Akordio για να βγουν οι συγχορδίες", android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+    }
+    android.widget.Toast.makeText(
+        context, "Δεν βρέθηκε αναγνώριση τραγουδιών στο κινητό. Ρώτα το Google Assistant «Τι τραγούδι παίζει;» ή εγκατάστησε το Shazam.",
+        android.widget.Toast.LENGTH_LONG,
+    ).show()
+}
+
+@Composable
+private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
+    val context = LocalContext.current
+    val bars = remember(steps) { MicSongs.bars(steps) }
+    val key = remember(steps) { MicSongs.keyOf(steps) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF0B1219))
+                .border(1.dp, Neon.cyan.copy(alpha = 0.4f), RoundedCornerShape(26.dp)).padding(18.dp),
+        ) {
+            Text("Αποθήκευση καταγραφής", color = Neon.ice, fontSize = 19.sp, fontWeight = FontWeight.Black)
+            Text(
+                "${MicSongs.time(steps.size)} · ${bars.size} μέτρα · ${Music.keyNameGreek(key)}",
+                color = Neon.label, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
+            )
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                MicSession.title, { MicSession.title = it }, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = Neon.ice, fontSize = 15.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Neon.cyan),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Neon.cyan, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("// ΣΥΓΧΟΡΔΙΕΣ ΣΕ ΜΕΤΡΑ", color = Color(0xFF5EEAD4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                bars.chunked(4).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (i in 0 until 4) {
+                            val t = row.getOrNull(i)
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                                    .border(1.dp, if (t == null) Color.Transparent else Neon.cyan.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                            ) {
+                                Text((t ?: "").replace("#", "♯"), color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = FontFamily.Monospace, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Διορθώσεις και αλλαγή τόνου γίνονται μετά, από τα Τραγούδια.", color = Neon.label, fontSize = 11.5.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "💾 Αποθήκευση στα Τραγούδια", color = Color(0xFF042F2E), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Neon.cyan)
+                    .clickable {
+                        val song = MicSongs.song(MicSession.title, steps)
+                        vm.saveMicSong(song)
+                        MicSession.done()
+                        android.widget.Toast.makeText(context, "Αποθηκεύτηκε στα Τραγούδια", android.widget.Toast.LENGTH_SHORT).show()
+                    }.padding(12.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SheetButton("📄 PDF", Modifier.weight(1f)) {
+                    vm.requestPdf(MicSongs.song(MicSession.title, steps), 0, 0)
+                }
+                SheetButton("↗ Κοινοποίηση", Modifier.weight(1f)) {
+                    val text = MicSongs.shareText(MicSession.title.ifBlank { "Καταγραφή" }, steps)
+                    context.startActivity(
+                        android.content.Intent.createChooser(
+                            android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(android.content.Intent.EXTRA_TEXT, text), null,
+                        ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Πέτα την", color = Color(0xFFFCA5A5), fontSize = 13.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { MicSession.done() }.padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetButton(text: String, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        text, color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(11.dp),
+    )
 }
 
 @Composable

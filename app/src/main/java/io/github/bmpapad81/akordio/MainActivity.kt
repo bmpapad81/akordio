@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.weight(1f)) {
                                 when (vm.tab) {
                                     Tab.Home -> HomeScreen(vm)
-                                    Tab.Tools -> ToolsScreen(vm.settings.instrument)
+                                    Tab.Tools -> ToolsScreen(vm)
                                     Tab.Settings -> SettingsScreen(vm)
                                 }
                             }
@@ -174,7 +174,6 @@ class MainActivity : ComponentActivity() {
         // "Share" from the YouTube app straight into Akordio
         if (intent?.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        val link = Regex("https?://\\S+").find(text)?.value ?: return
-        vm.openLink(link)
+        vm.openShared(text)
     }
 }

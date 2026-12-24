@@ -2,6 +2,7 @@
 
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.data.MicSongs
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
@@ -1036,14 +1037,15 @@ private fun SongSheet(vm: MainViewModel, song: SavedSong, onClose: () -> Unit) {
                 SheetAction(AppIconName.Heart, if (fav) "Αγαπημένο" else "Αγαπημένο", on = fav) { vm.toggleFavorite(song.videoId) }
                 SheetAction(AppIconName.Plus, "Σε λίστα") { pickList = true }
                 SheetAction(AppIconName.Share, "Μοίρασε") {
-                    val text = "${song.title}${if (song.artist.isNotBlank()) " – " + song.artist else ""}\nhttps://youtu.be/${song.videoId}"
+                    val text = if (MicSongs.isMic(song)) MicSongs.shareText(song.title, song.chords)
+                        else "${song.title}${if (song.artist.isNotBlank()) " – " + song.artist else ""}\nhttps://youtu.be/${song.videoId}"
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
                     onClose()
                 }
                 SheetAction(AppIconName.Pdf, "PDF") { onClose(); vm.requestPdf(song, 0, 0) }
             }
             Spacer(Modifier.height(10.dp))
-            SheetItem(AppIconName.Refresh, "Ανάλυση ξανά" + if (song.editCount > 0) " (κρατά τις διορθώσεις)" else "") {
+            if (!MicSongs.isMic(song)) SheetItem(AppIconName.Refresh, "Ανάλυση ξανά" + if (song.editCount > 0) " (κρατά τις διορθώσεις)" else "") {
                 onClose(); vm.reanalyze(song, keepEdits = song.editCount > 0, show = false)
             }
             if (list != null) {

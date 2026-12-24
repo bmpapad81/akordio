@@ -11,6 +11,7 @@ import io.github.bmpapad81.akordio.analysis.ChordNet
 import io.github.bmpapad81.akordio.audio.AudioDecoder
 import io.github.bmpapad81.akordio.data.Backup
 import io.github.bmpapad81.akordio.data.Library
+import io.github.bmpapad81.akordio.data.MicSongs
 import io.github.bmpapad81.akordio.data.UpdateInfo
 import io.github.bmpapad81.akordio.data.Updates
 import io.github.bmpapad81.akordio.data.Lyrics
@@ -371,6 +372,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun song(id: String): SavedSong? = allSongs.firstOrNull { it.videoId == id }
 
+    /** Keeps a recording of the microphone in Τραγούδια, like any song. */
+    fun saveMicSong(song: SavedSong) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.save(song) }
+            refreshRecent()
+        }
+    }
+
+    /** A song shared from a recognition app: its YouTube link opens, anything else becomes a search. */
+    fun openShared(text: String) {
+        val link = Regex("https?://\\S+").findAll(text).map { it.value }.firstOrNull { YouTubeRepo.isLink(it) }
+        if (link != null) { openLink(link); return }
+        var q = text.replace(Regex("https?://\\S+"), " ")
+        q = q.substringAfter("discover ", q).substringAfter("ανακάλυψα ", q)
+        q = q.replace(Regex("(?i)\\b(shazam|with|using|με το)\\b"), " ").replace(Regex("[\\s.:!]+"), " ").trim()
+        if (q.isEmpty()) return
+        screen = Screen.Home
+        tab = Tab.Home
+        query = q
+        searchOpen = true
+        search()
+    }
+
     private fun updateLibrary(change: (Library) -> Library) {
         val next = change(library)
         library = next
@@ -649,7 +673,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Looks for lyrics (LRCLIB, then the video's subtitles), then opens the preview. */
     fun requestPdf(song: SavedSong, transpose: Int, capo: Int) {
-        if (!settings.findLyrics) { openPreview(song, transpose, capo, null); return }
+        if (!settings.findLyrics || MicSongs.isMic(song)) { openPreview(song, transpose, capo, null); return }
         LyricsRepo.cached(song.videoId)?.let { openPreview(song, transpose, capo, it); return }
         pdf = PdfState.Searching(song, transpose, capo)
         pdfJob?.cancel()

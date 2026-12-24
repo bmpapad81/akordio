@@ -145,6 +145,7 @@ fun PlayerScreen(
     var editBeat by remember { mutableStateOf<Int?>(null) }
     var undo by remember { mutableStateOf<List<String>?>(null) }
     var reanalyzeAsk by remember { mutableStateOf(false) }
+    val mic = io.github.bmpapad81.akordio.data.MicSongs.isMic(song)
 
     // keep the screen on while this screen is open (and nothing covers it), if the setting says so
     DisposableEffect(keepScreenOn) {
@@ -214,7 +215,7 @@ fun PlayerScreen(
                             menuOpen = false; undo = song.chords; onResetEdits()
                         })
                     }
-                    DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = {
+                    if (!mic) DropdownMenuItem(text = { Text("Ανάλυση ξανά") }, onClick = {
                         menuOpen = false
                         reanalyzeAsk = true
                     })
@@ -234,8 +235,16 @@ fun PlayerScreen(
             )
         }
 
-        // official YouTube player (with its ads), a little smaller so the chords get more room
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // official YouTube player (with its ads), a little smaller so the chords get more room;
+        // a recording from the microphone has no video
+        if (mic) {
+            Text(
+                "🎙 Καταγραφή από το μικρόφωνο · ${formatTime(song.durationSec.toFloat())} · πάτα ένα μέτρο για διόρθωση",
+                color = p.muted, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel)
+                    .border(1.dp, p.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { ctx ->
                 YouTubePlayerView(ctx).apply {
@@ -282,7 +291,7 @@ fun PlayerScreen(
             }
             Spacer(Modifier.weight(1f))
             val bar = if (cur >= 0) (cur + pad) / 4 + 1 else 1
-            Text("ΜΠΑΡΑ $bar/$rows · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("ΜΠΑΡΑ $bar/$rows" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
         // big chord diagrams, as in Chordify: the chord playing now on the left, then the next ones.
@@ -434,6 +443,9 @@ fun PlayerScreen(
 
         // play / pause, jump back and forward, and a bar you can drag to any point
         val total = max(1f, song.durationSec.toFloat())
+        if (mic) LaunchedEffect(now >= total) {
+            if (now >= total && isPlaying) { clock.sync(total); clock.playing = false; isPlaying = false }
+        }
         var dragging by remember { mutableStateOf<Float?>(null) }
         Column {
             Slider(
@@ -462,7 +474,11 @@ fun PlayerScreen(
             }
             Spacer(Modifier.width(24.dp))
             RoundButton(if (isPlaying) AppIconName.Pause else AppIconName.Play, big = true) {
-                if (isPlaying) player?.pause() else player?.play()
+                if (mic) {
+                    // a recording plays along at its own pace, without sound
+                    val at = if (now >= total) 0f else now
+                    clock.sync(at); clock.playing = !isPlaying; isPlaying = clock.playing
+                } else if (isPlaying) player?.pause() else player?.play()
             }
             Spacer(Modifier.width(24.dp))
             RoundButton(AppIconName.Forward10) {

@@ -29,6 +29,12 @@ data class HeardChord(
     /** True while the AI model is loading. */
     val loading: Boolean = true,
     val error: String? = null,
+    /** One entry per half second over the last minute ("Am", "N" for nothing), for finding the song. */
+    val recent: List<String> = emptyList(),
+    /** True while the chords are being kept for a recording. */
+    val recording: Boolean = false,
+    /** Half seconds kept in the recording so far. */
+    val recorded: Int = 0,
 )
 
 /**
@@ -40,10 +46,41 @@ class ChordListener(private val context: Context) {
     val heard: StateFlow<HeardChord> = _heard
     private var job: Job? = null
     @Volatile private var resetAsked = false
+    @Volatile private var recordOn = false
+    /** The recording: one chord per half second. Only chord names, never sound. */
+    private val record = ArrayList<String>()
+    private val recentSteps = ArrayList<String>()
+
+    private fun publish(h: HeardChord) {
+        val n = synchronized(record) { record.size }
+        val r = synchronized(recentSteps) { recentSteps.toList() }
+        _heard.value = h.copy(recent = r, recording = recordOn, recorded = n)
+    }
+
+    private fun logStep(chord: String?) {
+        val s = chord ?: "N"
+        synchronized(recentSteps) { recentSteps.add(s); if (recentSteps.size > RECENT) recentSteps.removeAt(0) }
+        if (recordOn) synchronized(record) { record.add(s) }
+    }
+
+    /** Starts keeping every chord heard, until [stopRecording]. */
+    fun startRecording() {
+        synchronized(record) { record.clear() }
+        recordOn = true
+        publish(_heard.value)
+    }
+
+    /** Stops the recording and returns its chords, one per half second. */
+    fun stopRecording(): List<String> {
+        recordOn = false
+        val out = synchronized(record) { record.toList().also { record.clear() } }
+        publish(_heard.value)
+        return out
+    }
 
     @SuppressLint("MissingPermission")
     fun start(scope: CoroutineScope) {
-        if (job != null) return
+        if (job?.isActive == true) return
         job = scope.launch(Dispatchers.Default) {
             val net = try {
                 ChordNet(context)
@@ -68,11 +105,11 @@ class ChordListener(private val context: Context) {
             val trail = ArrayList<String>()
             val counts = HashMap<String, Int>()
             var last: String? = null
-            _heard.value = HeardChord(loading = false)
+            publish(HeardChord(loading = false))
             try {
                 rec.startRecording()
                 while (isActive) {
-                    if (resetAsked) { trail.clear(); counts.clear(); last = null; resetAsked = false }
+                    if (resetAsked) { trail.clear(); counts.clear(); last = null; synchronized(recentSteps) { recentSteps.clear() }; resetAsked = false }
                     var read = 0
                     while (read < buf.size && isActive) {
                         val n = rec.read(buf, read, buf.size - read)
@@ -90,23 +127,25 @@ class ChordListener(private val context: Context) {
                     filled = minOf(window, filled + step)
                     rms = sqrt(rms / step)
                     if (rms < SILENCE || filled < sr * 2) {
-                        _heard.value = _heard.value.copy(chord = null, confidence = 0f)
+                        logStep(null)
+                        publish(_heard.value.copy(chord = null, confidence = 0f))
                         continue
                     }
                     val probs = net.frameProbs(ring.copyOf()) {}
-                    if (probs.isEmpty()) continue
+                    if (probs.isEmpty()) { logStep(null); continue }
                     // about the last second, leaving out the 4 newest frames: the model's smoothing
                     // mixes them with the silence padded after the window
                     val end = probs.size - 4
                     val take = minOf(end, (1.0 / net.cqt.frameSeconds).toInt())
-                    if (take <= 0) continue
+                    if (take <= 0) { logStep(null); continue }
                     val mean = DoubleArray(25)
                     for (f in end - take until end) for (c in 0 until 25) mean[c] += probs[f][c] / take
                     var best = 0
                     for (c in 1 until 25) if (mean[c] > mean[best]) best = c
                     val conf = mean[best].toFloat()
                     if (best == 24 || conf < MIN_CONFIDENCE) {
-                        _heard.value = _heard.value.copy(chord = null, confidence = conf)
+                        logStep(null)
+                        publish(_heard.value.copy(chord = null, confidence = conf))
                         continue
                     }
                     val chord = Music.NAMES[best / 2] + if (best % 2 == 1) "m" else ""
@@ -116,7 +155,8 @@ class ChordListener(private val context: Context) {
                         last = chord
                     }
                     counts[chord] = (counts[chord] ?: 0) + 1
-                    _heard.value = HeardChord(chord, conf, trail.toList(), keyOf(counts), loading = false)
+                    logStep(chord)
+                    publish(HeardChord(chord, conf, trail.toList(), keyOf(counts), loading = false))
                 }
             } catch (e: Throwable) {
                 if (isActive) _heard.value = _heard.value.copy(error = "Το μικρόφωνο δεν είναι διαθέσιμο")
@@ -136,7 +176,8 @@ class ChordListener(private val context: Context) {
     /** Clears the chords heard so far. */
     fun clear() {
         resetAsked = true
-        _heard.value = HeardChord(loading = false)
+        synchronized(recentSteps) { recentSteps.clear() }
+        publish(HeardChord(loading = false))
     }
 
     companion object {
@@ -144,6 +185,7 @@ class ChordListener(private val context: Context) {
         private const val SILENCE = 0.006
         private const val MIN_CONFIDENCE = 0.45f
         private const val TRAIL = 8
+        private const val RECENT = 120
 
         /** The major or minor key whose chords cover most of what was heard. */
         fun keyOf(counts: Map<String, Int>): String? {

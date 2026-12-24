@@ -112,7 +112,7 @@ object ChordSheetPdf {
         y += 10f
         val chips = listOfNotNull(
             "Τόνος: ${Music.keyNameGreek(key)}" + if (transpose != 0) " (${if (transpose > 0) "+" else ""}$transpose)" else "",
-            "%.0f BPM".format(song.bpm),
+            if (song.method == MicSongs.METHOD) null else "%.0f BPM".format(song.bpm),
             if (capo > 0) "Capo: ${capo}ο τάστο" else "Capo: —",
             opt.instrument.takeIf { it != Instrument.Guitar }?.label,
         )
