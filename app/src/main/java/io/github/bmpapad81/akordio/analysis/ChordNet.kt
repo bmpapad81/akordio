@@ -8,7 +8,7 @@ import java.nio.FloatBuffer
 import kotlin.math.exp
 
 /**
- * The "Νέα (AI)" chord recogniser: the ChordMini ChordNet (2E1D) model (MIT licence,
+ * The "Νέα (AI)" chord recogniser: the ChordMini BTC model (MIT licence,
  * github.com/ptnghia-j/ChordMini), run on the phone with ONNX Runtime. It reads the song's
  * constant-Q spectrum in windows of 108 frames (about 10 s) and gives, for every frame, how
  * likely each of 170 chords is. We keep major and minor only: each chord's probability goes to
@@ -22,7 +22,7 @@ class ChordNet(context: Context) : AutoCloseable {
     init {
         val assets = context.assets
         cqt = Cqt(assets.open("cqt_basis.bin").use { it.readBytes() })
-        val model = assets.open("chordnet.onnx").use { it.readBytes() }
+        val model = assets.open("btc.onnx").use { it.readBytes() }
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(maxOf(1, minOf(4, Runtime.getRuntime().availableProcessors())))
         }
@@ -33,13 +33,18 @@ class ChordNet(context: Context) : AutoCloseable {
      * Per frame ([Cqt.frameSeconds] apart), 25 probabilities: index 2·root for major,
      * 2·root+1 for minor (root 0 = C), 24 for no chord.
      */
-    fun frameProbs(x: FloatArray, progress: (Float) -> Unit): Array<DoubleArray> {
+    /** With keepFull, every frame's 170 chord probabilities from the last [frameProbs], else empty. */
+    var full: Array<FloatArray> = emptyArray()
+        private set
+
+    fun frameProbs(x: FloatArray, keepFull: Boolean = false, progress: (Float) -> Unit): Array<DoubleArray> {
         val feats = cqt.logFrames(x) { progress(it * 0.4f) }
         val n = feats.size
         if (n == 0) return emptyArray()
         val bins = cqt.bins
         val windows = (n + SEQ - 1) / SEQ
         val out = Array(n) { DoubleArray(25) }
+        full = if (keepFull) Array(n) { FloatArray(CLASSES) } else emptyArray()
         val smooth = Array(SEQ) { DoubleArray(CLASSES) }
         var w = 0
         while (w < windows) {
@@ -82,6 +87,7 @@ class ChordNet(context: Context) : AutoCloseable {
                             for (c in 0 until CLASSES) if (row[c] > mx) mx = row[c]
                             var sum = 0.0
                             for (c in 0 until CLASSES) { row[c] = exp(row[c] - mx); sum += row[c] }
+                            if (keepFull) { val fr = full[f]; for (c in 0 until CLASSES) fr[c] = (row[c] / sum).toFloat() }
                             val q = out[f]
                             for (r in 0 until 12) {
                                 for (qi in 0 until 14) {
@@ -108,9 +114,12 @@ class ChordNet(context: Context) : AutoCloseable {
         private const val CLASSES = 170
         private const val BATCH = 4
         // normalisation stored in the checkpoint
-        private const val MEAN = -2.227988f
-        private const val STD = 1.7191329f
+        private const val MEAN = -2.3698f
+        private const val STD = 1.9627f
         // qualities per root, in the model's order: min maj dim aug min6 maj6 min7 minmaj7 maj7 7 dim7 hdim7 sus2 sus4
         private val MINOR_QUALITIES = setOf(0, 2, 4, 6, 7, 10, 11)
+        /** The qualities in our chord names, in the model's order. */
+        val QUALITY_NAMES = listOf("m", "", "dim", "aug", "m6", "6", "m7", "mM7", "maj7", "7", "dim7", "m7b5", "sus2", "sus4")
+        fun isMinorQuality(i: Int) = i in MINOR_QUALITIES
     }
 }

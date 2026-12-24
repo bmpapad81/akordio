@@ -153,8 +153,11 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             Item("Οθόνη ανοιχτή στο τραγούδι", "Παίζει ή σε παύση, μέχρι να βγεις. Αλλού σβήνει όπως ορίζει το κινητό.") {
                 Toggle(s.keepScreenOn) { vm.updateSettings { it.copy(keepScreenOn = !it.keepScreenOn) } }
             }
-            Item("Μέγεθος διαγραμμάτων", last = true) {
+            Item("Μέγεθος διαγραμμάτων") {
                 Segmented(DiagramSize.entries.map { it.label to it }, s.diagramSize) { v -> vm.updateSettings { it.copy(diagramSize = v) } }
+            }
+            Item("Συγχορδίες", "Αναλυτικές: με 7, maj7, m7, sus όπου τις βρήκε το AI. Για τραγούδια που αναλύθηκαν από την έκδοση 0.9.0.", last = true) {
+                Segmented(listOf("Απλές" to false, "Αναλυτικές" to true), s.detailedChords) { v -> vm.updateSettings { it.copy(detailedChords = v) } }
             }
         }
 
@@ -163,7 +166,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
                 Segmented(AnalysisMethod.entries.map { it.label to it }, s.analysisMethod) { v -> vm.updateSettings { it.copy(analysisMethod = v) } }
             }
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Νέα (AI): το μοντέλο ChordMini, μέσα στο κινητό. Πιο σωστές συγχορδίες, ακόμα και με ντραμς. Θέλει λίγα δευτερόλεπτα παραπάνω.", color = p.muted, fontSize = 12.sp)
+                Text("Νέα (AI): μέσα στο κινητό, το μοντέλο BTC του ChordMini για τις συγχορδίες και το Beat This! για τον ρυθμό και τα μέτρα (και 3/4, 7/8). Διορθώνει μόνο του τραγούδια που είναι λίγο ξεκούρδιστα. Θέλει λίγα δευτερόλεπτα παραπάνω.", color = p.muted, fontSize = 12.sp)
                 Text("Κλασική: χωρίς AI, με ανίχνευση κουρδίσματος και χωρισμό ντραμς.", color = p.muted, fontSize = 12.sp)
                 Text("Τα τραγούδια που έχεις ήδη μένουν όπως είναι, μέχρι να κάνεις «Ανάλυση ξανά».", color = p.muted, fontSize = 12.sp)
             }

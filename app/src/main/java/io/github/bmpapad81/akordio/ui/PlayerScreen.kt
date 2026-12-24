@@ -167,7 +167,8 @@ fun PlayerScreen(
     val beats = song.beats
     val n = beats.size
     val cur = currentBeat(beats, now)
-    fun chordAt(i: Int): String = if (i in 0 until n) Music.transpose(song.chords[i], shift) else "N"
+    val detailed = settings.detailedChords
+    fun chordAt(i: Int): String = if (i in 0 until n) Music.transpose(song.shown(i, detailed), shift) else "N"
     fun isChange(i: Int): Boolean = i <= 0 || chordAt(i) != chordAt(i - 1)
     fun label(i: Int): String {
         if (i !in 0 until n) return ""
@@ -176,9 +177,10 @@ fun PlayerScreen(
     }
     val nextChange = (max(cur, 0) + 1 until n).firstOrNull { isChange(it) && chordAt(it) != "N" } ?: -1
 
-    val pad = (4 - song.downbeat % 4) % 4
-    val rows = (pad + n + 3) / 4
-    val curRow = if (cur >= 0) (cur + pad) / 4 else 0
+    val bb = song.barBeats
+    val pad = (bb - song.downbeat % bb) % bb
+    val rows = (pad + n + bb - 1) / bb
+    val curRow = if (cur >= 0) (cur + pad) / bb else 0
     val key = Music.transpose(song.key, transpose)
 
     Column(
@@ -290,13 +292,14 @@ fun PlayerScreen(
                 Segment("Ταινία", stripView) { stripView = true }
             }
             Spacer(Modifier.weight(1f))
-            val bar = if (cur >= 0) (cur + pad) / 4 + 1 else 1
-            Text("ΜΠΑΡΑ $bar/$rows" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            val bar = if (cur >= 0) (cur + pad) / bb + 1 else 1
+            val meterLabel = when (bb) { 4 -> ""; 2, 3 -> " · $bb/4"; else -> " · $bb/8" }
+            Text("ΜΠΑΡΑ $bar/$rows$meterLabel" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
         // big chord diagrams, as in Chordify: the chord playing now on the left, then the next ones.
         // ‹ › under a diagram picks another place on the neck for that chord, in the whole song.
-        val changes = remember(song.chords, shift) { chordChanges(::chordAt, n) }
+        val changes = remember(song.chords, shift, detailed) { chordChanges(::chordAt, n) }
         val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
         val diagState = rememberLazyListState()
         val k = prefs.scale
@@ -353,7 +356,7 @@ fun PlayerScreen(
                 ) {
                     items(n) { i ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if ((i + pad) % 4 == 0) {
+                            if ((i + pad) % bb == 0) {
                                 Box(Modifier.size(barW, cell).clip(RoundedCornerShape(2.dp)).background(p.playInk))
                                 Spacer(Modifier.width(gap))
                             }
@@ -377,8 +380,8 @@ fun PlayerScreen(
                     items(rows) { r ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${r + 1}", color = p.dim, fontSize = 11.sp, modifier = Modifier.width(22.dp))
-                            for (c in 0 until 4) {
-                                val i = r * 4 + c - pad
+                            for (c in 0 until bb) {
+                                val i = r * bb + c - pad
                                 Box(Modifier.weight(1f)) {
                                     BeatCell(label(i), i, cur, false, square = false, next = i == nextChange, edited = song.isEdited(i)) {
                                         if (i in 0 until n) editBeat = i

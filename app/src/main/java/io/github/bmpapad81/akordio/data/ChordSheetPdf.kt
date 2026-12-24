@@ -23,6 +23,8 @@ data class PdfOptions(
     val textSize: TextSize = TextSize.Normal,
     val instrument: Instrument = Instrument.Guitar,
     val leftHanded: Boolean = false,
+    /** Chords with their colour (Am7, Gsus4…) where the analysis found it. */
+    val detailed: Boolean = false,
 )
 
 /**
@@ -82,7 +84,7 @@ object ChordSheetPdf {
         val f = opt.textSize.scale
         val w = opt.paper.width.toFloat(); val h = opt.paper.height.toFloat()
         val bottom = h - M - 8f
-        val chords = song.chords.map { Music.transpose(it, transpose - capo) }
+        val chords = song.chords.indices.map { Music.transpose(song.shown(it, opt.detailed), transpose - capo) }
         val key = Music.transpose(song.key, transpose)
 
         val pages = ArrayList<MutableList<(Canvas) -> Unit>>()
@@ -228,18 +230,19 @@ object ChordSheetPdf {
                 }
                 y += ph + 6f
             }
-            val hint = "Κάθε κουτάκι = 1 χτύπος · 4 χτύποι ανά μπάρα"
+            val bb = song.barBeats
+            val hint = "Κάθε κουτάκι = 1 χτύπος · $bb χτύποι ανά μπάρα"
             need(14f)
             val hy = y + 8f
             ops.add { it.drawText(hint, M, hy, greyP) }
             y += 16f
-            val pad = (4 - song.downbeat % 4) % 4
+            val pad = (bb - song.downbeat % bb) % bb
             val total = pad + chords.size
             val numW = 16f
             val barGap = 7f
             val beatGap = 2f
             val barW = (maxW - numW - 3 * barGap) / 4f
-            val beatW = (barW - 3 * beatGap) / 4f
+            val beatW = (barW - (bb - 1) * beatGap) / bb
             val boxH = 22f * f
             val startFill = Paint().apply { color = Color.rgb(0xCD, 0xEF, 0xE6); isAntiAlias = true }
             val holdFill = Paint().apply { color = Color.rgb(0xEE, 0xF8, 0xF5); isAntiAlias = true }
@@ -255,8 +258,8 @@ object ChordSheetPdf {
                 val no = barNo
                 ops.add { it.drawText("$no", M + numW - 4f, y0 + boxH * 0.65f, numP) }
                 for (b in 0 until 4) {
-                    for (k in 0 until 4) {
-                        val i = beat + b * 4 + k - pad
+                    for (k in 0 until bb) {
+                        val i = beat + b * bb + k - pad
                         val x0 = M + numW + b * (barW + barGap) + k * (beatW + beatGap)
                         val ch = if (i in chords.indices) chords[i] else null
                         val starts = ch != null && ch != "N" && (i == 0 || ch != chords[i - 1])
@@ -274,7 +277,7 @@ object ChordSheetPdf {
                         }
                     }
                 }
-                beat += 16
+                beat += 4 * bb
                 barNo += 4
                 y += boxH + 4f
             }

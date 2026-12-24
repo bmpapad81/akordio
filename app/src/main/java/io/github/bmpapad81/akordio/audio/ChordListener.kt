@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 data class HeardChord(
@@ -103,6 +104,9 @@ class ChordListener(private val context: Context) {
             val step = sr / 2 // a new guess every half second
             val buf = ShortArray(step * (recRate / sr))
             val trail = ArrayList<String>()
+            val tuner = io.github.bmpapad81.akordio.analysis.Analyzer(sr)
+            var tune = 0.0
+            var tuneTick = 0
             val counts = HashMap<String, Int>()
             var last: String? = null
             publish(HeardChord(loading = false))
@@ -131,7 +135,14 @@ class ChordListener(private val context: Context) {
                         publish(_heard.value.copy(chord = null, confidence = 0f))
                         continue
                     }
-                    val probs = net.frameProbs(ring.copyOf()) {}
+                    // an instrument tuned away from A = 440 Hz: measured every 2 s, then the sound
+                    // is shifted to the pitch the model knows
+                    if (++tuneTick % 4 == 1) {
+                        val t = tuner.tuning(ring)
+                        tune = if (tuneTick == 1) t else 0.7 * tune + 0.3 * t
+                    }
+                    val window = if (kotlin.math.abs(tune) < 0.05) ring.copyOf() else retune(ring, 2.0.pow(-tune / 12))
+                    val probs = net.frameProbs(window) {}
                     if (probs.isEmpty()) { logStep(null); continue }
                     // about the last second, leaving out the 4 newest frames: the model's smoothing
                     // mixes them with the silence padded after the window
@@ -165,6 +176,15 @@ class ChordListener(private val context: Context) {
                 rec.release()
                 net.close()
             }
+        }
+    }
+
+    private fun retune(x: FloatArray, rate: Double): FloatArray {
+        val n = (x.size / rate).toInt()
+        return FloatArray(n) { i ->
+            val s = i * rate
+            val k = s.toInt()
+            if (k + 1 < x.size) (x[k] + (x[k + 1] - x[k]) * (s - k)).toFloat() else x[x.size - 1]
         }
     }
 

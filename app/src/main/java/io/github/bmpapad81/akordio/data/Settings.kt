@@ -69,6 +69,8 @@ data class Settings(
     val backupReminder: Boolean = false,
     /** Chord recognition for new songs: the ChordMini model or the classic method. */
     val analysisMethod: AnalysisMethod = AnalysisMethod.Ai,
+    /** Show the chords with their colour (Am7, Gsus4…) where the analysis found it. */
+    val detailedChords: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -89,6 +91,7 @@ class SettingsStore(context: Context) {
         autoUpdate = prefs.getBoolean("autoUpdate", true),
         backupReminder = prefs.getBoolean("backupReminder", false),
         analysisMethod = enumOr(prefs.getString("analysisMethod", null), AnalysisMethod.Ai),
+        detailedChords = prefs.getBoolean("detailedChords", false),
     )
 
     fun save(s: Settings) {
@@ -107,6 +110,7 @@ class SettingsStore(context: Context) {
             .putBoolean("autoUpdate", s.autoUpdate)
             .putBoolean("backupReminder", s.backupReminder)
             .putString("analysisMethod", s.analysisMethod.name)
+            .putBoolean("detailedChords", s.detailedChords)
             .apply()
     }
 

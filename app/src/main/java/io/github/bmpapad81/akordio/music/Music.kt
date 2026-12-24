@@ -103,12 +103,49 @@ object Music {
         return if (s in 1..7) s else null
     }
 
-    /** Guitar shape (the classic hand-made ones). */
+    /**
+     * Guitar shape: the classic hand-made ones, then the open 7th/maj7/sus shapes, then the easiest
+     * fingering found on the neck; for a chord nothing plays, its major or minor triad.
+     */
     fun shape(chord: String): ChordShape? {
         val (root, q) = parse(chord) ?: return null
         val name = NAMES[root] + q
-        return SHAPES[name]
+        SHAPES[name]?.let { return it }
+        EXTRA_SHAPES[name]?.let { return it }
+        if (q == "" || q == "m") return null
+        val pcs = pitchClasses(name) ?: return null
+        val key = "GuitarSearch$name"
+        val hit = synchronized(found) {
+            if (key in found) found[key] else {
+                var best: ChordShape? = null
+                var bestCost = Double.MAX_VALUE
+                candidates(pcs, Instrument.Guitar.tuning, guitar = true) { sh, cost ->
+                    val lo = sh.frets.filter { it > 0 }.minOrNull() ?: 0
+                    val c = cost + lo * 0.5
+                    if (c < bestCost) { bestCost = c; best = sh }
+                }
+                best.also { found[key] = it }
+            }
+        }
+        return hit ?: SHAPES[NAMES[root] + triadOf(q)]
     }
+
+    /** "" for the major family (7, maj7, 6, sus, aug), "m" for the minor one (m7, dim…). */
+    fun triadOf(quality: String): String =
+        if (quality.startsWith("m") && !quality.startsWith("maj") || quality.startsWith("dim")) "m" else ""
+
+    /** "Am7" -> "Am", "Gsus4" -> "G": the major or minor chord the analysis works with. */
+    fun simple(chord: String): String {
+        val (root, q) = parse(chord) ?: return chord
+        return NAMES[root] + triadOf(q)
+    }
+
+    /**
+     * What to show for a beat: the detailed chord when it is wanted and belongs to the same
+     * major/minor chord as [chord] (so a corrected beat shows the correction), else [chord].
+     */
+    fun display(chord: String, detail: String?, detailed: Boolean): String =
+        if (detailed && detail != null && detail != chord && simple(detail) == chord) detail else chord
 
     /** Shape on [instrument], mirrored for left-handed players. Null for the piano or unknown chords. */
     fun shape(chord: String, instrument: Instrument, leftHanded: Boolean = false): ChordShape? {
@@ -120,17 +157,26 @@ object Music {
                 val key = instrument.name + NAMES[root] + q
                 val pcs = pitchClasses(chord) ?: return null
                 synchronized(found) { if (key in found) found[key] else find(pcs, instrument.tuning).also { found[key] = it } }
+                    ?: if (q != "" && q != "m") return shape(NAMES[root] + triadOf(q), instrument, leftHanded) else null
             }
         } ?: return null
         return if (leftHanded) ChordShape(base.frets.reversedArray(), base.fingers.reversedArray()) else base
     }
 
-    /** Root, third and fifth of a major or minor chord, as pitch classes (C = 0). */
+    /** The chord's notes as pitch classes (C = 0): root, third (or 2nd/4th for sus), fifth, then the rest. */
     fun pitchClasses(chord: String): IntArray? {
         val (root, q) = parse(chord) ?: return null
-        val third = if (q.startsWith("m")) 3 else 4
-        return intArrayOf(root, (root + third) % 12, (root + 7) % 12)
+        val steps = INTERVALS[q] ?: if (triadOf(q) == "m") INTERVALS.getValue("m") else INTERVALS.getValue("")
+        return IntArray(steps.size) { (root + steps[it]) % 12 }
     }
+
+    private val INTERVALS = mapOf(
+        "" to intArrayOf(0, 4, 7), "m" to intArrayOf(0, 3, 7),
+        "7" to intArrayOf(0, 4, 7, 10), "maj7" to intArrayOf(0, 4, 7, 11), "6" to intArrayOf(0, 4, 7, 9),
+        "m7" to intArrayOf(0, 3, 7, 10), "mM7" to intArrayOf(0, 3, 7, 11), "m6" to intArrayOf(0, 3, 7, 9),
+        "dim" to intArrayOf(0, 3, 6), "dim7" to intArrayOf(0, 3, 6, 9), "m7b5" to intArrayOf(0, 3, 6, 10),
+        "aug" to intArrayOf(0, 4, 8), "sus2" to intArrayOf(0, 2, 7), "sus4" to intArrayOf(0, 5, 7),
+    )
 
     private val found = HashMap<String, ChordShape?>()
     private val voicingCache = HashMap<String, List<ChordShape>>()
@@ -185,6 +231,7 @@ object Music {
                 val notes = sounding.map { (tuning[it] + cur[it]) % 12 }.toSet()
                 if (pcs[0] !in notes || pcs[1] !in notes) return
                 if (n >= 4 && pcs[2] !in notes) return
+                if (pcs.size > 3 && n >= 4 && pcs[3] !in notes) return
                 val lowest = sounding.minBy { tuning[it] + cur[it] }
                 val rootLow = (tuning[lowest] + cur[lowest]) % 12 == pcs[0]
                 if (guitar && !rootLow) return
@@ -228,6 +275,7 @@ object Music {
                 val notes = (0 until n).map { (tuning[it] + cur[it]) % 12 }.toSet()
                 if (pcs[0] !in notes || pcs[1] !in notes) return
                 if (n >= 4 && pcs[2] !in notes) return
+                if (pcs.size > 3 && n >= 4 && pcs[3] !in notes) return
                 val pressed = cur.filter { it > 0 }
                 val lo = pressed.minOrNull() ?: 0
                 val hi = pressed.maxOrNull() ?: 0
@@ -302,5 +350,32 @@ object Music {
         "Am" to s("-1,0,2,2,1,0", "0,0,2,3,1,0"),
         "Bbm" to s("-1,1,3,3,2,1", "0,1,3,4,2,1"),
         "Bm" to s("-1,2,4,4,3,2", "0,1,3,4,2,1"),
+    )
+
+    /** The usual open shapes of 7th, maj7, m7 and sus chords. */
+    private val EXTRA_SHAPES: Map<String, ChordShape> = mapOf(
+        "E7" to s("0,2,0,1,0,0", "0,2,0,1,0,0"),
+        "A7" to s("-1,0,2,0,2,0", "0,0,2,0,3,0"),
+        "D7" to s("-1,-1,0,2,1,2", "0,0,0,2,1,3"),
+        "G7" to s("3,2,0,0,0,1", "3,2,0,0,0,1"),
+        "C7" to s("-1,3,2,3,1,0", "0,3,2,4,1,0"),
+        "B7" to s("-1,2,1,2,0,2", "0,2,1,3,0,4"),
+        "Am7" to s("-1,0,2,0,1,0", "0,0,2,0,1,0"),
+        "Em7" to s("0,2,0,0,0,0", "0,2,0,0,0,0"),
+        "Dm7" to s("-1,-1,0,2,1,1", "0,0,0,2,1,1"),
+        "Cmaj7" to s("-1,3,2,0,0,0", "0,3,2,0,0,0"),
+        "Fmaj7" to s("-1,-1,3,2,1,0", "0,0,3,2,1,0"),
+        "Gmaj7" to s("3,2,0,0,0,2", "2,1,0,0,0,3"),
+        "Amaj7" to s("-1,0,2,1,2,0", "0,0,2,1,3,0"),
+        "Dmaj7" to s("-1,-1,0,2,2,2", "0,0,0,1,1,1"),
+        "Emaj7" to s("0,2,1,1,0,0", "0,3,1,2,0,0"),
+        "Dsus4" to s("-1,-1,0,2,3,3", "0,0,0,1,3,4"),
+        "Dsus2" to s("-1,-1,0,2,3,0", "0,0,0,1,3,0"),
+        "Asus4" to s("-1,0,2,2,3,0", "0,0,1,2,3,0"),
+        "Asus2" to s("-1,0,2,2,0,0", "0,0,1,2,0,0"),
+        "Esus4" to s("0,2,2,2,0,0", "0,2,3,4,0,0"),
+        "Gsus4" to s("3,3,0,0,1,3", "2,3,0,0,1,4"),
+        "Csus4" to s("-1,3,3,0,1,1", "0,3,4,0,1,1"),
+        "Csus2" to s("-1,3,0,0,1,0", "0,3,0,0,1,0"),
     )
 }

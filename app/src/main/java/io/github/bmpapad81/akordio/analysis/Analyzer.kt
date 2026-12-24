@@ -10,6 +10,7 @@ import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /** Result of analysing one song. Times are in seconds. */
@@ -20,10 +21,14 @@ class AnalysisResult(
     val chords: List<String>,
     /** e.g. "Am" or "C". */
     val key: String,
-    /** Index of the first beat that starts a bar (0..3). */
+    /** Index of the first beat that starts a bar (0 until [meter]). */
     val downbeat: Int,
     /** Per beat, the three likeliest chords with a percentage, e.g. "Bm:58,D:27,G:9". */
     val alts: List<String> = emptyList(),
+    /** Beats in a bar: 4, 3 for a waltz, 7 for a 7/8 counted in eighths… */
+    val meter: Int = 4,
+    /** Per beat, the chord with its colour ("Am7", "Gsus4"); empty without the AI model. */
+    val detail: List<String> = emptyList(),
 )
 
 /**
@@ -40,17 +45,30 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
     }
 
     /** With [ai] the chords come from the ChordMini model; without it, from the classic method below. */
-    fun analyze(x: FloatArray, progress: Progress, ai: ChordNet? = null): AnalysisResult {
-        // 1. Rhythm
+    /** Set by [analyze] when the Beat This! model found the beats: it also says where bars start. */
+    private var bt: BeatThis.Result? = null
+
+    fun analyze(x: FloatArray, progress: Progress, ai: ChordNet? = null, beat: BeatThis? = null): AnalysisResult {
+        // 1. Rhythm: the Beat This! model when it gives a steady beat, else the classic tracker
         progress.update(STEP_RHYTHM, 0f)
-        val onset = onsetEnvelope(x)
-        val fps = sr.toDouble() / ONSET_HOP
-        val period = tempoPeriod(onset, fps)
-        progress.update(STEP_RHYTHM, 0.5f)
-        val beatFrames = trackBeats(onset, period)
-        val bpm = (60.0 * fps / period).toFloat()
-        val beatTimes = FloatArray(beatFrames.size) {
-            ((beatFrames[it] * ONSET_HOP + ONSET_N / 2).toDouble() / sr).toFloat()
+        val found = beat?.let { m -> runCatching { m.track(x) { progress.update(STEP_RHYTHM, it * 0.9f) } }.getOrNull() }
+        val steady = found?.let { regularBeats(it.beats) }
+        bt = if (steady != null) found else null
+        val beatTimes: FloatArray
+        val bpm: Float
+        if (steady != null) {
+            beatTimes = steady
+            bpm = 60f / medianGap(steady)
+        } else {
+            val onset = onsetEnvelope(x)
+            val fps = sr.toDouble() / ONSET_HOP
+            val period = tempoPeriod(onset, fps)
+            progress.update(STEP_RHYTHM, 0.5f)
+            val beatFrames = trackBeats(onset, period)
+            bpm = (60.0 * fps / period).toFloat()
+            beatTimes = FloatArray(beatFrames.size) {
+                ((beatFrames[it] * ONSET_HOP + ONSET_N / 2).toDouble() / sr).toFloat()
+            }
         }
         progress.update(STEP_RHYTHM, 1f)
 
@@ -122,14 +140,8 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         // pass 1 with one change cost finds where bars start; pass 2 makes changes cheap at the
         // start of a bar, dearer at the half bar and dearest on the other beats
         val first = viterbi(emissions, DoubleArray(nBeats) { -2.0 }, scale = 8.0)
-        val phase0 = barPhase(first)
-        val changeCost = DoubleArray(nBeats) { i ->
-            when {
-                (i - phase0) % 4 == 0 -> -1.4
-                (i - phase0) % 2 == 0 -> -2.2
-                else -> -3.0
-            }
-        }
+        val (meter, phase0) = chooseBars(first, beatTimes)
+        val changeCost = changeCosts(nBeats, meter, phase0, -1.4, -2.2, -3.0)
         val path = viterbi(emissions, changeCost, scale = 8.0)
         val maxEnergy = energy.maxOrNull() ?: 1.0
         val chords = List(nBeats) { i ->
@@ -151,9 +163,9 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         key = Music.relativeTieBreak(key, chords)
 
         // 6. Downbeat: the phase where chord changes line up with bar starts
-        val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
+        val bestPhase = chooseBars(IntArray(nBeats) { i -> chords[i].hashCode() }, beatTimes, meter).second
         progress.update(STEP_KEY, 1f)
-        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts, meter)
     }
 
     /**
@@ -161,8 +173,14 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
      * from those, then the same bar-aware Viterbi as the classic method, on log probabilities.
      */
     private fun aiChords(x: FloatArray, bpm: Float, beatTimes: FloatArray, beatLen: Float, ai: ChordNet, progress: Progress): AnalysisResult {
-        val probs = ai.frameProbs(x) { progress.update(STEP_CHORDS, it * 0.85f) }
-        val dt = ai.cqt.frameSeconds
+        // a song tuned away from A = 440 Hz is played back at the pitch the model knows:
+        // frame f of the retuned audio is at f · dt seconds of the song
+        val tune = tuning(x)
+        val rate = 2.0.pow(-tune / 12)
+        val y = if (kotlin.math.abs(tune) < 0.05) x else resample(x, rate)
+        val probs = ai.frameProbs(y, keepFull = true) { progress.update(STEP_CHORDS, it * 0.85f) }
+        val full = ai.full
+        val dt = ai.cqt.frameSeconds * (if (y === x) 1.0 else rate)
         val nBeats = beatTimes.size
         val q = Array(nBeats) { DoubleArray(25) }
         for (i in 0 until nBeats) {
@@ -189,16 +207,11 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
             DoubleArray(24) { j -> ln(q[i][j] + 1e-4) + if (Music.isDiatonic(TEMPLATES[j].name, key)) 0.1 else 0.0 }
         }
         val first = viterbi(emissions, DoubleArray(nBeats) { -1.5 }, scale = 1.0)
-        val phase0 = barPhase(first)
-        val changeCost = DoubleArray(nBeats) { i ->
-            when {
-                (i - phase0) % 4 == 0 -> -1.0
-                (i - phase0) % 2 == 0 -> -1.6
-                else -> -2.5
-            }
-        }
+        val (meter, phase0) = chooseBars(first, beatTimes)
+        val changeCost = changeCosts(nBeats, meter, phase0, -1.0, -1.6, -2.5)
         val path = viterbi(emissions, changeCost, scale = 1.0)
         val chords = List(nBeats) { i -> if (q[i][24] > 0.5) "N" else TEMPLATES[path[i]].name }
+        val detail = details(chords, path, beatTimes, beatLen, full, dt)
         val alts = List(nBeats) { i ->
             val s = (0 until 24).sumOf { q[i][it] } + 1e-12
             (0 until 24).sortedByDescending { q[i][it] }.take(3)
@@ -207,9 +220,128 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
         progress.update(STEP_CHORDS, 1f)
         progress.update(STEP_KEY, 0f)
         key = Music.relativeTieBreak(key, chords)
-        val bestPhase = barPhase(IntArray(nBeats) { i -> chords[i].hashCode() })
+        val bestPhase = chooseBars(IntArray(nBeats) { i -> chords[i].hashCode() }, beatTimes, meter).second
         progress.update(STEP_KEY, 1f)
-        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts)
+        return AnalysisResult(bpm, beatTimes, chords, key, bestPhase, alts, meter, detail)
+    }
+
+    /**
+     * The colour of each chord (7, maj7, m7, sus…): for every run of beats on the same chord, the
+     * likeliest of the model's 14 chords on that root that belong to the same major/minor family.
+     */
+    private fun details(chords: List<String>, path: IntArray, beats: FloatArray, beatLen: Float, full: Array<FloatArray>, dt: Double): List<String> {
+        if (full.isEmpty()) return emptyList()
+        val out = ArrayList<String>(chords.size)
+        var i = 0
+        while (i < chords.size) {
+            var j = i
+            while (j + 1 < chords.size && chords[j + 1] == chords[i]) j++
+            if (chords[i] == "N") { repeat(j - i + 1) { out.add("N") }; i = j + 1; continue }
+            val root = path[i] / 2
+            val minor = path[i] % 2 == 1
+            val a = beats[i]
+            val b = if (j + 1 < beats.size) beats[j + 1] else beats[j] + beatLen
+            val f0 = kotlin.math.ceil(a / dt).toInt().coerceIn(0, full.size - 1)
+            val f1 = (kotlin.math.ceil(b / dt).toInt() - 1).coerceIn(f0, full.size - 1)
+            var best = -1
+            var bestP = -1.0
+            for (qi in 0 until 14) {
+                if (ChordNet.isMinorQuality(qi) != minor) continue
+                var sum = 0.0
+                for (f in f0..f1) sum += full[f][root * 14 + qi]
+                if (sum > bestP) { bestP = sum; best = qi }
+            }
+            val name = Music.NAMES[root] + ChordNet.QUALITY_NAMES[best]
+            repeat(j - i + 1) { out.add(name) }
+            i = j + 1
+        }
+        return out
+    }
+
+    // ---------- bars ----------
+
+    /**
+     * Beats in a bar and the first bar start. With the Beat This! model: the meter from the gaps
+     * between its downbeats, the start where it is surest a bar begins (chord changes help a
+     * little). Without it: 4 beats, starting where most chord changes fall.
+     */
+    private fun chooseBars(states: IntArray, beats: FloatArray, fixed: Int? = null): Pair<Int, Int> {
+        val res = bt ?: return 4 to barPhase(states)
+        var meter = fixed ?: run {
+            val idx = res.downbeats.map { d -> beats.indices.minByOrNull { kotlin.math.abs(beats[it] - d) } ?: 0 }
+            val gaps = idx.zipWithNext { a, b -> b - a }.filter { it > 0 }.sorted()
+            if (gaps.size < 3) 4 else gaps[gaps.size / 2].coerceIn(2, 9)
+        }
+        if (meter == 2) meter = 4
+        val changes = (1 until states.size).filter { states[it] != states[it - 1] }
+        var bestPhase = 0
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (p in 0 until meter) {
+            var on = 0.0
+            var n = 0
+            var i = p
+            while (i < beats.size) { on += res.downbeatAt(beats[i]); n++; i += meter }
+            val c = changes.count { (it - p) % meter == 0 }.toDouble() / maxOf(1, changes.size)
+            val score = on / maxOf(1, n) + 0.3 * c
+            if (score > bestScore) { bestScore = score; bestPhase = p }
+        }
+        return meter to bestPhase
+    }
+
+    /** Cost of a chord change per beat: cheapest at a bar start, then at the half bar. */
+    private fun changeCosts(n: Int, meter: Int, phase: Int, bar: Double, half: Double, other: Double) = DoubleArray(n) { i ->
+        val k = ((i - phase) % meter + meter) % meter
+        when {
+            k == 0 -> bar
+            meter % 2 == 0 && k == meter / 2 -> half
+            else -> other
+        }
+    }
+
+    /**
+     * The model's beats made steady: a very slow beat is split in two (it counted half notes),
+     * beats much too close are dropped and missing ones put back. Null if there are too few.
+     */
+    private fun regularBeats(raw: FloatArray): FloatArray? {
+        if (raw.size < 8) return null
+        var b = raw.toMutableList()
+        var gap = medianGap(raw)
+        while (60f / gap < 55f) {
+            b = (b + b.zipWithNext { u, v -> (u + v) / 2 }).sorted().toMutableList()
+            gap /= 2
+        }
+        val out = ArrayList<Float>()
+        out.add(b[0])
+        for (t in b.drop(1)) {
+            val g = t - out.last()
+            if (g < 0.55f * gap) continue
+            val k = (g / gap).roundToInt()
+            val base = out.last()
+            for (j in 1 until k) out.add(base + g / k * j)
+            out.add(t)
+        }
+        return out.toFloatArray()
+    }
+
+    private fun medianGap(b: FloatArray): Float {
+        val g = FloatArray(b.size - 1) { b[it + 1] - b[it] }.sorted()
+        return g[g.size / 2]
+    }
+
+    /** Linear resampling: plays [x] at [rate] times the speed (pitch × rate). */
+    private fun resample(x: FloatArray, rate: Double): FloatArray {
+        val n = (x.size / rate).toInt()
+        return FloatArray(n) { i ->
+            val s = i * rate
+            val k = s.toInt()
+            if (k + 1 < x.size) (x[k] + (x[k + 1] - x[k]) * (s - k)).toFloat() else 0f
+        }
+    }
+
+    /** How far the music sits from A = 440 Hz, in semitones (−0.5..0.5). */
+    fun tuning(x: FloatArray): Double {
+        val n = max(1, (x.size - CHROMA_N) / CHROMA_HOP)
+        return estimateTuning(x, Fft(CHROMA_N), FloatArray(CHROMA_N / 2 + 1), n)
     }
 
     /** The beat (0..3) where bars start: the phase with the most chord changes on it. */

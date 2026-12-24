@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.bmpapad81.akordio.analysis.Analyzer
+import io.github.bmpapad81.akordio.analysis.BeatThis
 import io.github.bmpapad81.akordio.analysis.ChordNet
 import io.github.bmpapad81.akordio.audio.AudioDecoder
 import io.github.bmpapad81.akordio.data.Backup
@@ -575,10 +576,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val onProgress = Analyzer.Progress { step, f ->
                     _analysis.value = _analysis.value.copy(step = step, fraction = f)
                 }
+                // the AI for the beats and bars goes with the AI for the chords
+                val beat = if (net != null) runCatching { BeatThis(getApplication<Application>()) }.getOrNull() else null
                 var usedAi = net != null
                 val result = try {
                     try {
-                        Analyzer().analyze(samples, onProgress, net)
+                        Analyzer().analyze(samples, onProgress, net, beat)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -588,6 +591,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 } finally {
                     net?.close()
+                    beat?.close()
                 }
                 val song = SavedSong(
                     videoId = audio.item.videoId,
@@ -604,6 +608,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     savedAt = System.currentTimeMillis(),
                     alts = result.alts,
                     method = if (usedAi) "ai" else "classic",
+                    meter = result.meter,
+                    detail = result.detail,
                 ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
                 withContext(Dispatchers.IO) { store.save(song) }
                 withContext(Dispatchers.Main) {
@@ -692,7 +698,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             song, transpose, capo, lyrics,
             PdfOptions(
                 lyrics = lyrics != null, diagrams = s.diagrams, bars = lyrics == null, paper = s.paper, textSize = s.textSize,
-                instrument = s.instrument, leftHanded = s.leftHanded,
+                instrument = s.instrument, leftHanded = s.leftHanded, detailed = s.detailedChords,
             ),
         )
     }

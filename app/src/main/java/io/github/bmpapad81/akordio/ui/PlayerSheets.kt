@@ -347,6 +347,11 @@ fun QuickSettingsSheet(settings: Settings, onChange: ((Settings) -> Settings) ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DiagramSize.entries.forEach { d -> Chip(d.label, settings.diagramSize == d, small = true) { onChange { it.copy(diagramSize = d) } } }
             }
+            SectionLabel("ΣΥΓΧΟΡΔΙΕΣ")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("Απλές", !settings.detailedChords, small = true) { onChange { it.copy(detailedChords = false) } }
+                Chip("Αναλυτικές (7, maj7, sus…)", settings.detailedChords, small = true) { onChange { it.copy(detailedChords = true) } }
+            }
             SectionLabel("ΟΡΓΑΝΟ")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Instrument.entries.forEach { ins ->
