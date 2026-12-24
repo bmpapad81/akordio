@@ -39,6 +39,7 @@ import io.github.bmpapad81.akordio.ui.AkordioTheme
 import io.github.bmpapad81.akordio.ui.AnalysisScreen
 import io.github.bmpapad81.akordio.ui.BottomBar
 import io.github.bmpapad81.akordio.ui.HomeScreen
+import io.github.bmpapad81.akordio.ui.glowBackground
 import io.github.bmpapad81.akordio.ui.LocalPalette
 import io.github.bmpapad81.akordio.ui.PdfDialogs
 import io.github.bmpapad81.akordio.ui.PdfPreviewScreen
@@ -87,7 +88,7 @@ class MainActivity : ComponentActivity() {
                         .safeDrawingPadding()
                 ) {
                     when (val s = vm.screen) {
-                        Screen.Home -> Column(Modifier.fillMaxSize()) {
+                        Screen.Home -> Column(Modifier.fillMaxSize().glowBackground(p)) {
                             Box(Modifier.weight(1f)) {
                                 when (vm.tab) {
                                     Tab.Home -> HomeScreen(vm)
@@ -97,7 +98,8 @@ class MainActivity : ComponentActivity() {
                             }
                             // back from another tab goes to Τραγούδια first
                             BackHandler(enabled = vm.tab != Tab.Home) { vm.tab = Tab.Home }
-                            BottomBar(vm.tab) { vm.tab = it }
+                            // the search on Τραγούδια takes the place of the bar while it is open
+                            if (!(vm.tab == Tab.Home && vm.searchOpen)) BottomBar(vm.tab) { vm.tab = it }
                         }
                         is Screen.Analyzing -> {
                             BackHandler { vm.back() }

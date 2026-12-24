@@ -25,6 +25,8 @@ import io.github.bmpapad81.akordio.data.SongList
 import io.github.bmpapad81.akordio.data.SongItem
 import io.github.bmpapad81.akordio.data.SongStore
 import io.github.bmpapad81.akordio.data.YouTubeRepo
+import io.github.bmpapad81.akordio.music.ChordSummary
+import io.github.bmpapad81.akordio.music.KeyId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +43,8 @@ sealed interface SongFilter {
     data object All : SongFilter
     data object Favorites : SongFilter
     data class InList(val listId: String) : SongFilter
+    /** Songs kept out of "Όλα". */
+    data object Hidden : SongFilter
 }
 
 enum class SongSort(val label: String) {
@@ -136,6 +140,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ui.edit().putString("searches", recentSearches.joinToString("\n")).apply()
     }
 
+    /** True while the search is open; the bottom bar steps aside for it. */
+    var searchOpen by mutableStateOf(false)
+
     fun clearSearch() {
         query = ""
         results = emptyList()
@@ -151,19 +158,111 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ui.edit().putString("dismissedLink", link).apply()
     }
 
-    /** The songs of the Songs tab, for the current filter and order. */
-    fun visibleSongs(): List<SavedSong> {
-        val songs = when (val f = filter) {
-            SongFilter.All -> allSongs
-            SongFilter.Favorites -> library.favorites.mapNotNull { song(it) }
-            is SongFilter.InList -> return library.lists.firstOrNull { it.id == f.listId }?.videoIds?.mapNotNull { song(it) } ?: emptyList()
-        }
+    /** The songs of the page that is open: a list and favourites keep their own order. */
+    fun visibleSongs(): List<SavedSong> = when (val f = filter) {
+        SongFilter.All -> shownInAll()
+        SongFilter.Favorites -> library.favorites.mapNotNull { song(it) }
+        is SongFilter.InList -> library.lists.firstOrNull { it.id == f.listId }?.videoIds?.mapNotNull { song(it) } ?: emptyList()
+        SongFilter.Hidden -> library.hiddenAll.mapNotNull { song(it) }
+    }
+
+    /** "Μόνο εύκολα" under "Όλα τα τραγούδια". */
+    var easyOnly by mutableStateOf(ui.getBoolean("easyOnly", false))
+        private set
+
+    fun toggleEasy() {
+        easyOnly = !easyOnly
+        ui.edit().putBoolean("easyOnly", easyOnly).apply()
+    }
+
+    /** The key picked on the circle of keys (order "Τονικότητα"), or null for all keys. */
+    var keyPick by mutableStateOf<KeyId?>(null)
+
+    /** "Όλα τα τραγούδια": every song but the hidden ones, in the chosen order. */
+    fun shownInAll(): List<SavedSong> {
+        val hidden = library.hiddenAll.toSet()
+        var songs = allSongs.filter { it.videoId !in hidden }
+        if (easyOnly) songs = songs.filter { summary(it).difficulty == 1 }
         return when (sort) {
-            SongSort.Recent -> if (filter == SongFilter.All) songs.sortedByDescending { it.savedAt } else songs
+            SongSort.Recent -> songs.sortedByDescending { it.savedAt }
             SongSort.Title -> songs.sortedBy { it.title.lowercase() }
             SongSort.Artist -> songs.sortedBy { it.artist.lowercase() }
-            SongSort.Key -> songs.sortedBy { it.key }
+            SongSort.Key -> {
+                val pick = keyPick
+                if (pick == null) {
+                    // round the circle of fifths from C; a minor key right after its relative major
+                    songs.sortedBy { s ->
+                        KeyId.of(s.key)?.let { k -> (if (k.minor) (k.root + 3) % 12 else k.root) * 7 % 12 * 2 + if (k.minor) 1 else 0 } ?: 99
+                    }
+                } else {
+                    // the picked key first, then the keys that sit well next to it
+                    val related = pick.related()
+                    songs.mapNotNull { s ->
+                        val k = KeyId.of(s.key)
+                        val rank = if (k == pick) 0 else related.indexOf(k).takeIf { it >= 0 }?.plus(1)
+                        rank?.let { s to it }
+                    }.sortedBy { it.second }.map { it.first }
+                }
+            }
         }
+    }
+
+    /** How many songs there are in each key, for the circle of keys. */
+    fun keyCounts(): Map<KeyId, Int> {
+        val hidden = library.hiddenAll.toSet()
+        return allSongs.filter { it.videoId !in hidden }.mapNotNull { KeyId.of(it.key) }.groupingBy { it }.eachCount()
+    }
+
+    private val summaries = HashMap<String, Pair<List<String>, ChordSummary>>()
+
+    /** The first chords, their count and how hard the song is; worked out once per song. */
+    fun summary(song: SavedSong): ChordSummary {
+        summaries[song.videoId]?.let { (chords, sum) -> if (chords === song.chords) return sum }
+        val sum = ChordSummary.of(song.chords)
+        summaries[song.videoId] = song.chords to sum
+        return sum
+    }
+
+    /** "Συνέχισε": the songs opened lately, or the newest ones before anything was opened. */
+    fun continueSongs(): List<SavedSong> {
+        val hidden = library.hiddenAll.toSet()
+        val opened = library.opened.mapNotNull { song(it) }.filter { it.videoId !in hidden }
+        val more = allSongs.filter { it.videoId !in hidden && opened.none { o -> o.videoId == it.videoId } }
+        return (opened + more).take(10)
+    }
+
+    fun isHidden(id: String) = id in library.hiddenAll
+
+    /** True when the song is in favourites or in a list, so hiding it from "Όλα" loses nothing. */
+    fun isKept(id: String) = id in library.favorites || library.lists.any { id in it.videoIds }
+
+    /** Keeps a song out of "Όλα"; it stays in favourites and lists, and on the phone. */
+    fun hideFromAll(id: String) {
+        if (id in library.hiddenAll) return
+        updateLibrary { it.copy(hiddenAll = listOf(id) + it.hiddenAll) }
+        homeUndo = HomeUndo("Κρύφτηκε από τα «Όλα»") { updateLibrary { it.copy(hiddenAll = it.hiddenAll - id) } }
+    }
+
+    fun showInAll(id: String) {
+        val index = library.hiddenAll.indexOf(id)
+        if (index < 0) return
+        updateLibrary { it.copy(hiddenAll = it.hiddenAll - id) }
+        homeUndo = HomeUndo("Φαίνεται ξανά στα «Όλα»") { updateLibrary { it.copy(hiddenAll = it.hiddenAll.putBack(index, id)) } }
+    }
+
+    fun removeFromFavorites(id: String) {
+        val index = library.favorites.indexOf(id)
+        if (index < 0) return
+        updateLibrary { it.copy(favorites = it.favorites - id) }
+        homeUndo = HomeUndo("Βγήκε από τα Αγαπημένα") { updateLibrary { it.copy(favorites = it.favorites.putBack(index, id)) } }
+    }
+
+    /** Moves a list one place earlier (-1) or later (+1) among the tiles. */
+    fun moveList(listId: String, delta: Int) = updateLibrary { lib ->
+        val i = lib.lists.indexOfFirst { it.id == listId }
+        val j = i + delta
+        if (i < 0 || j !in lib.lists.indices) lib
+        else lib.copy(lists = lib.lists.toMutableList().apply { add(j, removeAt(i)) })
     }
 
     /** Songs on the phone whose title or artist match the search text. */
@@ -245,12 +344,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val before = library
         val favIndex = before.favorites.indexOf(videoId)
         val listIndex = before.lists.associate { it.id to it.videoIds.indexOf(videoId) }.filterValues { it >= 0 }
+        val hiddenIndex = before.hiddenAll.indexOf(videoId)
         allSongs = allSongs.filterNot { it.videoId == videoId }
         updateLibrary { lib ->
             lib.copy(
                 favorites = lib.favorites - videoId,
                 lists = lib.lists.map { it.copy(videoIds = it.videoIds - videoId) },
                 hiddenRecent = lib.hiddenRecent - videoId,
+                hiddenAll = lib.hiddenAll - videoId,
+                opened = lib.opened - videoId,
             )
         }
         viewModelScope.launch(Dispatchers.IO) { store.delete(videoId) }
@@ -261,6 +363,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lib.copy(
                     favorites = if (favIndex >= 0) lib.favorites.putBack(favIndex, videoId) else lib.favorites,
                     lists = lib.lists.map { l -> listIndex[l.id]?.let { l.copy(videoIds = l.videoIds.putBack(it, videoId)) } ?: l },
+                    hiddenAll = if (hiddenIndex >= 0) lib.hiddenAll.putBack(hiddenIndex, videoId) else lib.hiddenAll,
                 )
             }
         }
@@ -333,7 +436,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the first song of a list; the next one opens when a video ends. */
     fun playList(listId: String, shuffle: Boolean = false) {
-        val ids = library.lists.firstOrNull { it.id == listId }?.videoIds?.filter { song(it) != null } ?: return
+        playIds(library.lists.firstOrNull { it.id == listId }?.videoIds ?: return, shuffle)
+    }
+
+    fun playFavorites(shuffle: Boolean = false) = playIds(library.favorites, shuffle)
+
+    private fun playIds(all: List<String>, shuffle: Boolean) {
+        val ids = all.filter { song(it) != null }
         if (ids.isEmpty()) return
         queue = if (shuffle) ids.shuffled() else ids
         queuePos = 0
@@ -387,6 +496,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openSaved(song: SavedSong, keepQueue: Boolean = false) {
         if (!keepQueue) queue = emptyList()
         unhide(song.videoId)
+        if (library.opened.firstOrNull() != song.videoId) {
+            updateLibrary { it.copy(opened = (listOf(song.videoId) + (it.opened - song.videoId)).take(20)) }
+        }
         returnTo = Screen.Home
         screen = Screen.Player(song)
     }
@@ -792,6 +904,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 favorites = (library.favorites + b.library.favorites).distinct(),
                 lists = library.lists + b.library.lists.filter { l -> library.lists.none { it.id == l.id } },
                 hiddenRecent = library.hiddenRecent,
+                hiddenAll = (library.hiddenAll + b.library.hiddenAll).distinct(),
+                opened = library.opened,
             )
             updateLibrary { lib }
             if (replace) updateSettings { b.settings }

@@ -30,8 +30,9 @@ import androidx.compose.foundation.layout.padding
 fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
     val style = LocalIconStyle.current
-    Column {
-        Row(Modifier.fillMaxWidth().height(62.dp).background(p.bg)) {
+    // a floating glass bar
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(60.dp).glass(p, RoundedCornerShape(30.dp))) {
             listOf(
                 Tab.Home to (AppIconName.Songs to "Τραγούδια"),
                 Tab.Tools to (AppIconName.Tuner to "Κούρδισμα"), Tab.Settings to (AppIconName.Settings to "Ρυθμίσεις"),

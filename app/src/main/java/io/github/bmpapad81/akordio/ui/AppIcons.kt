@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.data.IconStyle
 
 /** Icons drawn by the app itself, in four looks chosen in Settings. */
-enum class AppIconName { Home, Library, Songs, Tuner, Settings, Back, Heart, More, Replay10, Forward10, Play, Pause, Search, Close, Plus, Share, Trash, Shuffle, Pdf, Refresh, Grip, Link, Edit }
+enum class AppIconName { Home, Library, Songs, Tuner, Settings, Back, Heart, More, Replay10, Forward10, Play, Pause, Search, Close, Plus, Share, Trash, Shuffle, Pdf, Refresh, Grip, Link, Edit, Hide, Show }
 
 private const val GEAR =
     "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
@@ -49,10 +49,12 @@ private val PATHS = mapOf(
     "grip" to "M5 9h14M5 15h14",
     "link" to "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
     "edit" to "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+    "eye" to "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    "eyeoff" to "M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
 )
 
 /** Paths that are lines only and cannot be filled. */
-private val LINE_ONLY = setOf("fork", "back", "replay", "forward", "note", "search", "close", "plus", "share", "trash", "shuffle", "doc", "grip", "link", "edit")
+private val LINE_ONLY = setOf("fork", "back", "replay", "forward", "note", "search", "close", "plus", "share", "trash", "shuffle", "doc", "grip", "link", "edit", "eye", "eyeoff")
 
 private fun pathFor(name: AppIconName, style: IconStyle): String = when (name) {
     AppIconName.Home -> if (style == IconStyle.Music) "pick" else "home"
@@ -69,6 +71,8 @@ private fun pathFor(name: AppIconName, style: IconStyle): String = when (name) {
     AppIconName.Grip -> "grip"
     AppIconName.Link -> "link"
     AppIconName.Edit -> "edit"
+    AppIconName.Hide -> "eyeoff"
+    AppIconName.Show -> "eye"
     AppIconName.Tuner -> "fork"
     AppIconName.Settings -> "gear"
     AppIconName.Back -> "back"

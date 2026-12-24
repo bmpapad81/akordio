@@ -66,7 +66,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
         if (uri != null) vm.readBackup(uri)
     }
     Column(
-        Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
