@@ -58,18 +58,121 @@ import java.util.Locale
 
 const val AUTHOR = "Babis-Marios Papadopoulos (bmousis)"
 
+/** The groups of the settings: each one is a row of the list and a page of its own. */
+private enum class Group(val title: String, val glyph: String, val tint: Long, val words: String) {
+    Look("Εμφάνιση", "◐", 0xFF3B82F6, "θέμα χρώμα εικονίδια στυλ εργαλείων σκούρο ανοιχτό oled aurora νέον material"),
+    Song("Τραγούδι", "♫", 0xFF14B8A6, "οθόνη ανοιχτή μέγεθος διαγραμμάτων συγχορδίες απλές αναλυτικές"),
+    Analysis("Ανάλυση", "✦", 0xFF8B5CF6, "τρόπος ai κλασική μοντέλο"),
+    Instrument("Όργανο", "♪", 0xFFF59E0B, "κιθάρα μπουζούκι ουκουλέλε πιάνο μπαγλαμάς αριστερόχειρας"),
+    Tuning("Κούρδισμα", "Ψ", 0xFFEC4899, "φωνή θόρυβος δόνηση κουρδιστήρι"),
+    Pdf("Φύλλο PDF", "▤", 0xFF0EA5E9, "χαρτί γράμματα διαγράμματα στίχοι pdf"),
+    Data("Ενημερώσεις & αντίγραφο", "⟳", 0xFF22C55E, "ενημέρωση έλεγχος αντίγραφο ασφαλείας επαναφορά υπενθύμιση"),
+    About("Σχετικά", "i", 0xFF64748B, "δημιουργός έκδοση github επικοινωνία"),
+}
+
 @Composable
 fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     remember { ToolPrefs.init(context) }
-    // the same dark look as the tools, whatever the theme
-    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides neonPalette()) {
-        Box(Modifier.fillMaxSize().drawBehind { spaceBackground() }) { SettingsBody(vm, onBack) }
+    val p = LocalPalette.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val group = open?.let { n -> Group.entries.firstOrNull { it.name == n } }
+    androidx.activity.compose.BackHandler(enabled = group != null) { open = null }
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        if (group == null) SettingsHome(vm, onBack) { open = it.name }
+        else SettingsBody(vm, group) { open = null }
     }
 }
 
+/** The first page: a search field and one row for each group, with what is chosen now under its name. */
 @Composable
-private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
+private fun SettingsHome(vm: MainViewModel, onBack: (() -> Unit)?, onOpen: (Group) -> Unit) {
+    val p = LocalPalette.current
+    val s = vm.settings
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    fun summary(g: Group): String = when (g) {
+        Group.Look -> s.theme.label + if (s.theme in listOf(ThemeMode.System, ThemeMode.Dark, ThemeMode.Light, ThemeMode.Oled)) " · " + (ACCENTS.getOrNull(s.accent)?.name ?: "") else ""
+        Group.Song -> (if (s.keepScreenOn) "Οθόνη ανοιχτή" else "Οθόνη όπως το κινητό") + " · " + s.diagramSize.label + " · " + (if (s.detailedChords) "Αναλυτικές" else "Απλές")
+        Group.Analysis -> s.analysisMethod.label
+        Group.Instrument -> s.instrument.short + if (s.leftHanded) " · αριστερόχειρας" else " · δεξιόχειρας"
+        Group.Tuning -> listOfNotNull("φωνή".takeIf { ToolPrefs.voice }, "θόρυβος".takeIf { ToolPrefs.noise }, "δόνηση".takeIf { ToolPrefs.haptic }).joinToString(" · ").ifEmpty { "Χωρίς ειδοποιήσεις" }
+        Group.Pdf -> s.paper.label + " · γράμματα " + s.textSize.label.lowercase()
+        Group.Data -> (vm.update?.let { "Νέα έκδοση ${it.version}" } ?: "Ενημερωμένη") + " · αντίγραφο " +
+            (if (vm.lastBackup > 0) SimpleDateFormat("d MMM", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ")
+        Group.About -> "Έκδοση ${vm.versionName}"
+    }
+    val q = query.trim().lowercase()
+    val shown = if (q.isEmpty()) Group.entries else Group.entries.filter { g ->
+        g.title.lowercase().contains(q) || g.words.contains(q) || summary(g).lowercase().contains(q)
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+                Spacer(Modifier.width(6.dp))
+            }
+            Text("Ρυθμίσεις", color = p.text, fontSize = 28.sp, fontWeight = FontWeight.Black)
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel)
+                .border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(AppIconName.Search, p.muted, 18.dp)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text("Αναζήτηση ρύθμισης", color = p.muted, fontSize = 15.sp)
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = p.text, fontSize = 15.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { query = "" }.padding(2.dp)) { AppIcon(AppIconName.Close, p.muted, 18.dp) }
+        }
+        if (shown.isEmpty()) {
+            Text("Δεν βρέθηκε ρύθμιση για «$query».", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+        } else Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(20.dp)),
+        ) {
+            shown.forEachIndexed { i, g ->
+                val tint = Color(g.tint)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onOpen(g) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = if (p.dark) 0.22f else 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(g.glyph, color = tint, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(g.title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(summary(g), color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    if (g == Group.Data && vm.update != null) {
+                        Box(Modifier.padding(end = 8.dp).size(9.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF59E0B)))
+                    }
+                    Text("›", color = p.dim, fontSize = 22.sp)
+                }
+                if (i < shown.size - 1) Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).background(p.line))
+            }
+        }
+        Text(
+            "Το Akordio δεν συνδέεται με το YouTube ή την Google. Στο κινητό κρατιούνται μόνο οι συγχορδίες, ποτέ ήχος.",
+            color = p.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Spacer(Modifier.height(90.dp))
+    }
+}
+
+/** The page of one group. */
+@Composable
+private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
     val p = LocalPalette.current
     val s = vm.settings
     val context = LocalContext.current
@@ -84,19 +187,13 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                "Ρυθμίσεις", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f),
-                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.7f), blurRadius = 24f)),
-            )
-            Text(if (vm.update == null) "SYS · OK" else "SYS · UPDATE", color = if (vm.update == null) Color(0xFF5EEAD4) else Neon.amber, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+            Spacer(Modifier.width(6.dp))
+            Text(group.title, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
         }
-        StatusCard(vm)
+        if (group == Group.Data || group == Group.About) StatusCard(vm)
 
-        Section("ΕΜΦΑΝΙΣΗ") {
+        if (group == Group.Look) Section("ΕΜΦΑΝΙΣΗ") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Θέμα", color = p.text, fontSize = 15.sp)
                 ThemeMode.entries.filter { it != ThemeMode.MaterialYou || materialYouAvailable }.chunked(2).forEach { row ->
@@ -149,7 +246,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΤΡΑΓΟΥΔΙ") {
+        if (group == Group.Song) Section("ΤΡΑΓΟΥΔΙ") {
             Item("Οθόνη ανοιχτή στο τραγούδι", "Παίζει ή σε παύση, μέχρι να βγεις. Αλλού σβήνει όπως ορίζει το κινητό.") {
                 Toggle(s.keepScreenOn) { vm.updateSettings { it.copy(keepScreenOn = !it.keepScreenOn) } }
             }
@@ -161,7 +258,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΑΝΑΛΥΣΗ") {
+        if (group == Group.Analysis) Section("ΑΝΑΛΥΣΗ") {
             Item("Τρόπος", "Για τα νέα τραγούδια και το «Ανάλυση ξανά»") {
                 Segmented(AnalysisMethod.entries.map { it.label to it }, s.analysisMethod) { v -> vm.updateSettings { it.copy(analysisMethod = v) } }
             }
@@ -172,7 +269,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΟΡΓΑΝΟ") {
+        if (group == Group.Instrument) Section("ΟΡΓΑΝΟ") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Τα διαγράμματα αλλάζουν παντού: ταινία, μεγάλα διαγράμματα, PDF.", color = p.muted, fontSize = 12.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -186,7 +283,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΚΟΥΡΔΙΣΜΑ") {
+        if (group == Group.Tuning) Section("ΚΟΥΡΔΙΣΜΑ") {
             Item("Φωνή", "Λέει «σφίξε», «χαλάρωσε», «εντάξει». Θέλει την ελληνική φωνή του κινητού.") {
                 Toggle(ToolPrefs.voice) { ToolPrefs.changeVoice(!ToolPrefs.voice) }
             }
@@ -198,7 +295,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΦΥΛΛΟ ΣΥΓΧΟΡΔΙΩΝ (PDF)") {
+        if (group == Group.Pdf) Section("ΦΥΛΛΟ ΣΥΓΧΟΡΔΙΩΝ (PDF)") {
             Item("Μέγεθος χαρτιού") {
                 Segmented(Paper.entries.map { it.label to it }, s.paper) { v -> vm.updateSettings { it.copy(paper = v) } }
             }
@@ -213,7 +310,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΕΝΗΜΕΡΩΣΕΙΣ") {
+        if (group == Group.Data) Section("ΕΝΗΜΕΡΩΣΕΙΣ") {
             Item("Έλεγχος για ενημερώσεις", "Μία φορά τη μέρα, με ειδοποίηση") {
                 Toggle(s.autoUpdate) { vm.updateSettings { it.copy(autoUpdate = !it.autoUpdate) } }
             }
@@ -225,13 +322,13 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             ) {
                 Text(
                     if (vm.update != null) "Ενημέρωση" else "Έλεγξε τώρα", color = p.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (vm.update != null) Neon.amber else p.accent)
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (vm.update != null) Color(0xFFD97706) else p.accent)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
 
-        Section("ΑΝΤΙΓΡΑΦΟ ΑΣΦΑΛΕΙΑΣ") {
+        if (group == Group.Data) Section("ΑΝΤΙΓΡΑΦΟ ΑΣΦΑΛΕΙΑΣ") {
             Item("Δημιουργία αντιγράφου", "Τραγούδια, λίστες, αγαπημένα, διορθώσεις, ρυθμίσεις. Ποτέ ήχος.", onClick = {
                 save.launch(vm.backupFileName())
             }) { Text("›", color = p.muted, fontSize = 22.sp) }
@@ -249,7 +346,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
             }
         }
 
-        Section("ΣΧΕΤΙΚΑ") {
+        if (group == Group.About) Section("ΣΧΕΤΙΚΑ") {
             Item("Δημιουργός", AUTHOR) {}
             Item("Έκδοση") { Text(vm.versionName, color = p.muted, fontSize = 14.sp) }
             Item("Κώδικας στο GitHub", "Δωρεάν και ανοιχτού κώδικα (GPL-3.0)", onClick = {
@@ -259,11 +356,7 @@ private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
                 context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:bmpapad81@gmail.com")))
             }) { Text("›", color = p.muted, fontSize = 22.sp) }
         }
-        Text(
-            "Το Akordio δεν συνδέεται με το YouTube ή την Google. Στο κινητό κρατιούνται μόνο οι συγχορδίες, ποτέ ήχος.",
-            color = p.dim, fontSize = 12.sp,
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(90.dp))
     }
 
     vm.pendingRestore?.let { b ->
@@ -339,14 +432,10 @@ private fun RadioRow(text: String, on: Boolean, onClick: () -> Unit) {
 private fun Section(title: String, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "// $title", color = Color(0xFF5EEAD4), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
-            modifier = Modifier.padding(start = 4.dp),
-            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.6f), blurRadius = 12f)),
-        )
+        Text(title, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 4.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xD9070B12))
-                .border(1.dp, Neon.cyan.copy(alpha = 0.2f), RoundedCornerShape(18.dp)),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)
+                .border(1.dp, p.line, RoundedCornerShape(18.dp)),
         ) { content() }
     }
 }
@@ -398,7 +487,7 @@ private fun Toggle(on: Boolean, onChange: () -> Unit) {
         checked = on, onCheckedChange = { onChange() },
         colors = SwitchDefaults.colors(
             checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
-            uncheckedThumbColor = Neon.label, uncheckedTrackColor = p.panel2, uncheckedBorderColor = Neon.cyan.copy(alpha = 0.3f),
+            uncheckedThumbColor = p.muted, uncheckedTrackColor = p.panel2, uncheckedBorderColor = p.line,
         ),
     )
 }
@@ -413,30 +502,24 @@ private fun StatusCard(vm: MainViewModel) {
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(9000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "phase",
     )
+    val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Neon.space)
-            .border(1.dp, Neon.cyan.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
-            .drawBehind { neonGrid() }.padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.panel)
+            .border(1.dp, p.line, RoundedCornerShape(20.dp)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusRing(ok, phase, Modifier.size(86.dp))
+        StatusRing(ok, phase, Modifier.size(70.dp))
         Spacer(Modifier.width(14.dp))
         Column {
+            Text("Akordio ${vm.versionName}", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Black)
             Text(
-                "Akordio", color = Neon.ice, fontSize = 20.sp, fontWeight = FontWeight.Black,
-                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.7f), blurRadius = 20f)),
+                if (ok) "Ενημερωμένη" else "Υπάρχει η έκδοση ${vm.update?.version}",
+                color = if (ok) Color(0xFF16A34A) else Color(0xFFD97706), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             )
+            Text("${vm.allSongs.size} τραγούδια · ${vm.library.lists.size} λίστες", color = p.muted, fontSize = 13.sp)
             Text(
-                if (ok) "v${vm.versionName} · ΕΝΗΜΕΡΩΜΕΝΗ" else "v${vm.versionName} · ΝΕΑ ${vm.update?.version}",
-                color = if (ok) Neon.mint else Neon.amber, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "${vm.allSongs.size} τραγούδια · ${vm.library.lists.size} λίστες", color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-            )
-            Text(
-                "αντίγραφο: " + if (vm.lastBackup > 0) SimpleDateFormat("d MMM", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ",
-                color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                "Αντίγραφο: " + if (vm.lastBackup > 0) SimpleDateFormat("d MMM", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ",
+                color = p.muted, fontSize = 13.sp,
             )
         }
     }
