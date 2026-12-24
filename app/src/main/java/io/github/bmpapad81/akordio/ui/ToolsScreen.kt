@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.font.FontFamily
 import io.github.bmpapad81.akordio.audio.Voice
 import kotlinx.coroutines.delay
@@ -112,9 +113,17 @@ private val PAGES = listOf("Κουρδιστήρι", "Συγχορδίες", "Μ
 @Composable
 fun ToolsScreen(instrument: Instrument = Instrument.Guitar) {
     val p = LocalPalette.current
+    val context = LocalContext.current
+    remember { ToolPrefs.init(context) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides neonPalette()) { ToolsBody(instrument) }
+}
+
+@Composable
+private fun ToolsBody(instrument: Instrument) {
+    val p = LocalPalette.current
     val pager = rememberPagerState { PAGES.size }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().drawBehind { spaceBackground() }) {
         Row(
             Modifier.fillMaxWidth().padding(top = 14.dp),
             horizontalArrangement = Arrangement.Center,
@@ -201,7 +210,6 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
     val tuner = remember { Tuner() }
     val initial = when (instrument) {
         Instrument.Bouzouki4 -> 5
@@ -211,11 +219,9 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
     }
     var tuningIdx by rememberSaveable { mutableIntStateOf(initial) }
     var locked by rememberSaveable { mutableStateOf<Int?>(null) }
-    var look by remember {
-        mutableStateOf(TunerLook.entries.getOrElse(prefs.getInt("tunerLook", 0)) { TunerLook.Laser })
-    }
-    var voiceOn by remember { mutableStateOf(prefs.getBoolean("tunerVoice", false)) }
-    var noiseOn by remember { mutableStateOf(prefs.getBoolean("tunerNoise", true)) }
+    val look = ToolPrefs.look
+    val voiceOn = ToolPrefs.voice
+    val noiseOn = ToolPrefs.noise
     var voiceMissing by remember { mutableStateOf(false) }
     val tuning = TUNINGS[tuningIdx]
     val pairs = tuningIdx == 5 || tuningIdx == 6
@@ -242,7 +248,7 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
     val flash = remember { Animatable(0f) }
     LaunchedEffect(inTune, shown) {
         if (inTune) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            if (ToolPrefs.haptic) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             if (shown !in done) done.add(shown)
             flash.snapTo(1f)
             flash.animateTo(0f, tween(900))
@@ -280,13 +286,9 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             NeonMenuChip(tuning.name, TUNINGS.map { it.name }, tuningIdx) { tuningIdx = it; locked = null }
-            LookChip(look, voiceOn, noiseOn,
-                onLook = { look = it; prefs.edit().putInt("tunerLook", it.ordinal).apply() },
-                onNoise = { noiseOn = it; prefs.edit().putBoolean("tunerNoise", it).apply() },
-            )
+            LookChip(withNoise = true)
             NeonChip(if (voiceOn) "🔊 Φωνή" else "🔈 Φωνή", on = voiceOn) {
-                voiceOn = !voiceOn; voiceMissing = false
-                prefs.edit().putBoolean("tunerVoice", voiceOn).apply()
+                ToolPrefs.changeVoice(!voiceOn); voiceMissing = false
             }
         }
         if (voiceOn && voiceMissing) {
@@ -451,14 +453,15 @@ private fun NeonMenuChip(value: String, options: List<String>, selected: Int, on
     }
 }
 
-/** "✦ Λέιζερ": choose the look, and switch the noise warning on or off. */
+/** "✦ Λέιζερ": the look of all the tools; in the tuner also the noise warning. */
 @Composable
-private fun LookChip(look: TunerLook, voiceOn: Boolean, noiseOn: Boolean, onLook: (TunerLook) -> Unit, onNoise: (Boolean) -> Unit) {
+private fun LookChip(withNoise: Boolean = false) {
     var open by remember { mutableStateOf(false) }
+    val look = ToolPrefs.look
     Box {
         NeonChip("✦ ${look.label}") { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text("Εμφάνιση", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Text("Εμφάνιση (για όλα τα εργαλεία)", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             TunerLook.entries.forEach { l ->
                 DropdownMenuItem(
                     text = {
@@ -467,20 +470,34 @@ private fun LookChip(look: TunerLook, voiceOn: Boolean, noiseOn: Boolean, onLook
                             Text(l.note, fontSize = 12.sp)
                         }
                     },
-                    onClick = { open = false; onLook(l) },
+                    onClick = { open = false; ToolPrefs.changeLook(l) },
                 )
             }
-            DropdownMenuItem(
-                text = { Text((if (noiseOn) "☑ " else "☐ ") + "Προειδοποίηση για θόρυβο") },
-                onClick = { onNoise(!noiseOn) },
+            if (withNoise) DropdownMenuItem(
+                text = { Text((if (ToolPrefs.noise) "☑ " else "☐ ") + "Προειδοποίηση για θόρυβο") },
+                onClick = { ToolPrefs.changeNoise(!ToolPrefs.noise) },
             )
         }
     }
 }
 
+/** The dark panel with a grid that holds the picture of each tool. */
+@Composable
+private fun NeonPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Neon.space)
+            .border(1.dp, Neon.cyan.copy(alpha = 0.18f), RoundedCornerShape(26.dp)),
+    ) {
+        Canvas(Modifier.fillMaxSize()) { neonGrid() }
+        content()
+    }
+}
+
+@Composable
+private fun glowStyle(c: Color, r: Float = 26f) = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(c, blurRadius = r))
+
 @Composable
 private fun ChordsPane(active: Boolean) {
-    val p = LocalPalette.current
     val prefs = LocalDiagramPrefs.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -492,66 +509,110 @@ private fun ChordsPane(active: Boolean) {
     val h by listener.heard.collectAsState()
     val chord = h.chord ?: h.trail.lastOrNull()
     val live = h.chord != null
+    val look = ToolPrefs.look
+    var showDiagram by remember { mutableStateOf(false) }
+    val spin = rememberInfiniteTransition(label = "chords")
+    val phase by spin.animateFloat(0f, 2f * PI.toFloat(), infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "phase")
+    val sure by animateFloatAsState(if (live) h.confidence.coerceIn(0f, 1f) else 0.25f, label = "sure")
 
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (live) Color(0xFFEF4444) else p.dim))
-            Spacer(Modifier.width(8.dp))
+    Column(Modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val status = when {
+                h.error != null -> h.error!!
+                h.loading -> "Φορτώνει το μοντέλο…"
+                live -> "● Ακούω · " + if (h.confidence > 0.75f) "σίγουρο" else "πιθανό"
+                else -> "● Ακούω…"
+            }
             Text(
-                when {
-                    h.error != null -> h.error!!
-                    h.loading -> "Φορτώνει το μοντέλο…"
-                    live -> "Ακούω · " + if (h.confidence > 0.75f) "σίγουρο" else "πιθανό"
-                    else -> "Ακούω… παίξε μια συγχορδία"
-                },
-                color = if (live) p.accent else p.muted, fontSize = 13.sp,
+                status, color = if (live) Color(0xFFFCA5A5) else Neon.label, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, if (live) Color(0x80EF4444) else Neon.cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            LookChip()
         }
-        Spacer(Modifier.weight(0.4f))
-        if (chord != null) {
-            BigChordDiagram(
-                chord = chord,
-                shape = Music.shape(chord, prefs.instrument, prefs.leftHanded),
-                playing = live,
-                width = 210.dp,
-                canBrowse = false,
-                onPrev = {}, onNext = {},
-            )
-            Text(Music.keyNameGreek(chord), color = p.muted, fontSize = 14.sp)
-        } else {
-            Text("–", color = p.dim, fontSize = 110.sp, fontWeight = FontWeight.Black)
-            Text("Παίξε στο όργανο ή βάλε ένα τραγούδι να παίζει δίπλα", color = p.dim, fontSize = 13.sp, textAlign = TextAlign.Center)
-        }
-        Spacer(Modifier.weight(0.4f))
-        if (h.trail.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                h.trail.takeLast(6).forEachIndexed { i, c ->
-                    val now = i == h.trail.takeLast(6).lastIndex
+        Spacer(Modifier.height(10.dp))
+        NeonPanel(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (chord == null) {
+                    Spacer(Modifier.weight(1f))
+                    Text("–", color = Neon.idle, fontSize = 96.sp, fontWeight = FontWeight.Black)
+                    Text("Παίξε στο όργανο ή βάλε ένα τραγούδι να παίζει δίπλα", color = Neon.label, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    val shape = Music.shape(chord, prefs.instrument, prefs.leftHanded)
+                    val diagram = look == TunerLook.Laser || showDiagram
+                    if (diagram) {
+                        Text(
+                            chord.replace("#", "♯"), color = Neon.ice, fontSize = 60.sp, fontWeight = FontWeight.Black, lineHeight = 60.sp,
+                            style = glowStyle(Neon.cyan),
+                        )
+                        Text(Music.keyNameGreek(chord), color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    }
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .clickable(enabled = look != TunerLook.Laser) { showDiagram = !showDiagram },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            diagram && shape != null -> NeonChordDiagram(shape)
+                            diagram -> {
+                                val notes = Music.pitchClasses(chord)?.joinToString(" · ") { Tuner.noteName(it) } ?: ""
+                                Text(notes, color = Neon.cyan, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            }
+                            look == TunerLook.Planet -> ChordPlanet(chord, h.trail.dropLast(1), sure, live, phase)
+                            else -> ChordHologram(chord, Music.pitchClasses(chord), sure, phase)
+                        }
+                    }
                     Text(
-                        c.replace("#", "♯"), color = if (now) p.accent else p.muted, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (now) p.accentSoft else p.panel)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        when {
+                            look == TunerLook.Laser -> ""
+                            showDiagram -> "πάτα για να γυρίσεις πίσω"
+                            look == TunerLook.Hologram ->
+                                (Music.pitchClasses(chord)?.joinToString(" · ") { Tuner.noteName(it) } ?: "") +
+                                    (if (live) "  ·  σιγουριά ${(h.confidence * 100).roundToInt()}%" else "")
+                            else -> Music.keyNameGreek(chord) + " · πάτα για το διάγραμμα"
+                        },
+                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            h.key?.let {
-                Text("Τονικότητα που ακούγεται: ${Music.keyNameGreek(it)}", color = p.muted, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-            }
-            Text(
-                "Καθαρισμός", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { listener.clear() }.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
         }
-        Spacer(Modifier.weight(0.5f))
+        if (h.trail.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val last = h.trail.takeLast(6)
+                last.forEachIndexed { i, c ->
+                    val now = i == last.lastIndex
+                    Text(
+                        c.replace("#", "♯"), color = if (now) Neon.ice else Neon.label, fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(if (now) Neon.cyan.copy(alpha = 0.12f) else Color.Transparent)
+                            .border(1.dp, if (now) Neon.cyan else Neon.cyan.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                h.key?.let {
+                    Text("Τονικότητα: ", color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text(Music.keyNameGreek(it), color = Color(0xFF5EEAD4), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("  ·  ", color = Neon.label, fontSize = 12.sp)
+                }
+                Text(
+                    "Καθαρισμός", color = Color(0xFF5EEAD4), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { listener.clear() }.padding(horizontal = 6.dp, vertical = 6.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
 private fun MetronomePane() {
-    val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
     val metro = remember { Metronome() }
     var bpm by rememberSaveable { mutableIntStateOf(96) }
@@ -562,19 +623,42 @@ private fun MetronomePane() {
     var drag by remember { mutableFloatStateOf(0f) }
     val pattern = METERS[meterIdx].second
     metro.pattern = pattern
+    val look = ToolPrefs.look
 
     DisposableEffect(Unit) { onDispose { metro.stop() } }
     fun setBpm(v: Int) { bpm = v.coerceIn(30, 260); metro.bpm = bpm }
-    LaunchedEffect(beat) { if (running && beat == 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val pulse = remember { Animatable(0f) }
+    var beatAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(beat) {
+        if (!running || beat < 0) return@LaunchedEffect
+        beatAt = System.nanoTime()
+        if (beat == 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        pulse.snapTo(1f)
+        pulse.animateTo(0f, tween(260))
+    }
+    // where the hand of the clock is: the click now plus how far into it we are
+    var now by remember { mutableStateOf(0L) }
+    LaunchedEffect(running) {
+        while (running) { androidx.compose.runtime.withFrameNanos { now = it }; now = System.nanoTime() }
+    }
+    val inBeat = if (beatAt == 0L) 0f else ((now - beatAt) / (60_000_000_000.0 / bpm)).toFloat().coerceIn(0f, 1f)
+    val progress = if (beat < 0) 0f else (beat + inBeat) / pattern.size
+    val frame = MetroFrame(pattern, beat, running, pulse.value, progress)
+    val groups = buildList {
+        var n = 0
+        pattern.forEachIndexed { i, l -> if (i > 0 && l > 0) { add(n); n = 0 }; n++ }
+        add(n)
+    }
 
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(18.dp))
-        Picker("Μέτρο", METERS[meterIdx].first, METERS.map { it.first }) { meterIdx = it }
-        Spacer(Modifier.weight(0.5f))
-        // the circle is the button: tap it in time to find the tempo, drag up or down to change it
-        Box(
-            Modifier.size(250.dp).clip(CircleShape)
-                .border(2.dp, if (running && beat == 0) p.accent else p.line, CircleShape)
+    Column(Modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeonMenuChip("Μέτρο: " + METERS[meterIdx].first, METERS.map { it.first }, meterIdx) { meterIdx = it }
+            LookChip()
+        }
+        Spacer(Modifier.height(10.dp))
+        // the panel is the button: tap it in time to find the tempo, drag up or down to change it
+        NeonPanel(
+            Modifier.weight(1f)
                 .pointerInput(Unit) {
                     detectTapGestures {
                         val t = System.currentTimeMillis()
@@ -596,35 +680,52 @@ private fun MetronomePane() {
                         while (drag < -step) { drag += step; setBpm(bpm - 1) }
                     }
                 },
-            contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$bpm", color = p.text, fontSize = 92.sp, fontWeight = FontWeight.Black, lineHeight = 92.sp)
-                Text("BPM", color = p.muted, fontSize = 13.sp)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    pattern.forEachIndexed { j, level ->
-                        val on = running && beat == j
-                        Box(
-                            Modifier.height(9.dp).width(if (on) 20.dp else 9.dp).clip(RoundedCornerShape(5.dp))
-                                .background(if (on) p.accent else if (level > 0) p.muted else p.line)
-                        )
+            Column(Modifier.fillMaxSize().padding(vertical = 14.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (look == TunerLook.Laser) {
+                    Text("$bpm", color = Neon.ice, fontSize = 72.sp, fontWeight = FontWeight.Black, lineHeight = 72.sp, style = glowStyle(Neon.cyan))
+                    Text(
+                        "BPM · ${METERS[meterIdx].first}" + if (groups.size > 1) " · " + groups.joinToString("+") else "",
+                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    MetroLaser(frame, Modifier.weight(1f))
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (look == TunerLook.Planet) MetroPlanet(frame, bpm) else MetroHologram(frame, bpm)
                     }
+                    Text(
+                        METERS[meterIdx].first + (if (groups.size > 1) " · " + groups.joinToString("+") else "") +
+                            if (running && beat >= 0) " · χτύπος ${beat + 1} από ${pattern.size}" else "",
+                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Χτύπα τον κύκλο στον ρυθμό · σύρε πάνω-κάτω για αλλαγή", color = p.dim, fontSize = 12.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(28.dp))
-        Box(
-            Modifier.size(68.dp).clip(CircleShape).background(p.accent).clickable {
-                if (running) metro.stop() else { metro.bpm = bpm; metro.start() }
-                running = metro.isRunning
-            },
-            contentAlignment = Alignment.Center,
-        ) { AppIcon(if (running) AppIconName.Pause else AppIconName.Play, p.onAccent, 28.dp, filled = true) }
-        Spacer(Modifier.weight(0.6f))
+        Spacer(Modifier.height(8.dp))
+        Text("Χτύπα την οθόνη στον ρυθμό · σύρε πάνω-κάτω", color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            RoundNeon("−") { setBpm(bpm - 1) }
+            Box(
+                Modifier.size(66.dp).clip(CircleShape).background(Neon.cyan).clickable {
+                    if (running) metro.stop() else { metro.bpm = bpm; metro.start() }
+                    running = metro.isRunning
+                },
+                contentAlignment = Alignment.Center,
+            ) { AppIcon(if (running) AppIconName.Pause else AppIconName.Play, Color(0xFF042F2E), 28.dp, filled = true) }
+            RoundNeon("+") { setBpm(bpm + 1) }
+        }
+        Spacer(Modifier.height(10.dp))
     }
+}
+
+@Composable
+private fun RoundNeon(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).border(1.dp, Neon.cyan.copy(alpha = 0.35f), CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Neon.label, fontSize = 22.sp, fontFamily = FontFamily.Monospace) }
 }
 
 /** A pill in a segmented row (kept for other screens). */

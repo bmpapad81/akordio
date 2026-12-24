@@ -36,6 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +60,16 @@ const val AUTHOR = "Babis-Marios Papadopoulos (bmousis)"
 
 @Composable
 fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    remember { ToolPrefs.init(context) }
+    // the same dark look as the tools, whatever the theme
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides neonPalette()) {
+        Box(Modifier.fillMaxSize().drawBehind { spaceBackground() }) { SettingsBody(vm, onBack) }
+    }
+}
+
+@Composable
+private fun SettingsBody(vm: MainViewModel, onBack: (() -> Unit)?) {
     val p = LocalPalette.current
     val s = vm.settings
     val context = LocalContext.current
@@ -74,8 +88,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
                 Spacer(Modifier.width(6.dp))
             }
-            Text("Ρυθμίσεις", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Ρυθμίσεις", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f),
+                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.7f), blurRadius = 24f)),
+            )
+            Text(if (vm.update == null) "SYS · OK" else "SYS · UPDATE", color = if (vm.update == null) Color(0xFF5EEAD4) else Neon.amber, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
+        StatusCard(vm)
 
         Section("ΕΜΦΑΝΙΣΗ") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,6 +141,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
                         }
                     }
                 }
+                Text("Στυλ εργαλείων", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Κουρδιστήρι, συγχορδίες, μετρονόμος. Ίδιο με το «✦» στο Κούρδισμα.", color = p.muted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TunerLook.entries.forEach { l -> LookTile(l, ToolPrefs.look == l, Modifier.weight(1f)) { ToolPrefs.changeLook(l) } }
+                }
             }
         }
 
@@ -159,6 +183,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
             }
         }
 
+        Section("ΚΟΥΡΔΙΣΜΑ") {
+            Item("Φωνή", "Λέει «σφίξε», «χαλάρωσε», «εντάξει». Θέλει την ελληνική φωνή του κινητού.") {
+                Toggle(ToolPrefs.voice) { ToolPrefs.changeVoice(!ToolPrefs.voice) }
+            }
+            Item("Προειδοποίηση για θόρυβο") {
+                Toggle(ToolPrefs.noise) { ToolPrefs.changeNoise(!ToolPrefs.noise) }
+            }
+            Item("Δόνηση όταν κουρδίσει", last = true) {
+                Toggle(ToolPrefs.haptic) { ToolPrefs.changeHaptic(!ToolPrefs.haptic) }
+            }
+        }
+
         Section("ΦΥΛΛΟ ΣΥΓΧΟΡΔΙΩΝ (PDF)") {
             Item("Μέγεθος χαρτιού") {
                 Segmented(Paper.entries.map { it.label to it }, s.paper) { v -> vm.updateSettings { it.copy(paper = v) } }
@@ -183,7 +219,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: (() -> Unit)? = null) {
                 vm.update?.let { "Υπάρχει η έκδοση ${it.version}" } ?: "Έχεις την έκδοση ${vm.versionName}",
                 last = true,
                 onClick = { if (vm.update != null) vm.updateDialog = true else vm.checkForUpdates(manual = true) },
-            ) { Text("›", color = p.muted, fontSize = 22.sp) }
+            ) {
+                Text(
+                    if (vm.update != null) "Ενημέρωση" else "Έλεγξε τώρα", color = p.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (vm.update != null) Neon.amber else p.accent)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
 
         Section("ΑΝΤΙΓΡΑΦΟ ΑΣΦΑΛΕΙΑΣ") {
@@ -294,9 +336,14 @@ private fun RadioRow(text: String, on: Boolean, onClick: () -> Unit) {
 private fun Section(title: String, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.padding(start = 4.dp))
+        Text(
+            "// $title", color = Color(0xFF5EEAD4), fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp,
+            modifier = Modifier.padding(start = 4.dp),
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.6f), blurRadius = 12f)),
+        )
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(12.dp)),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xD9070B12))
+                .border(1.dp, Neon.cyan.copy(alpha = 0.2f), RoundedCornerShape(18.dp)),
         ) { content() }
     }
 }
@@ -346,6 +393,71 @@ private fun Toggle(on: Boolean, onChange: () -> Unit) {
     val p = LocalPalette.current
     Switch(
         checked = on, onCheckedChange = { onChange() },
-        colors = SwitchDefaults.colors(checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, uncheckedTrackColor = p.panel2),
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
+            uncheckedThumbColor = Neon.label, uncheckedTrackColor = p.panel2, uncheckedBorderColor = Neon.cyan.copy(alpha = 0.3f),
+        ),
     )
+}
+
+/** The card at the top: version, songs, lists and the last backup, with a ring that is green when all is up to date. */
+@Composable
+private fun StatusCard(vm: MainViewModel) {
+    val ok = vm.update == null
+    val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "status")
+    val phase by spin.animateFloat(
+        0f, 6.283f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(9000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
+    )
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Neon.space)
+            .border(1.dp, Neon.cyan.copy(alpha = 0.3f), RoundedCornerShape(22.dp))
+            .drawBehind { neonGrid() }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusRing(ok, phase, Modifier.size(86.dp))
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(
+                "Akordio", color = Neon.ice, fontSize = 20.sp, fontWeight = FontWeight.Black,
+                style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Neon.cyan.copy(alpha = 0.7f), blurRadius = 20f)),
+            )
+            Text(
+                if (ok) "v${vm.versionName} · ΕΝΗΜΕΡΩΜΕΝΗ" else "v${vm.versionName} · ΝΕΑ ${vm.update?.version}",
+                color = if (ok) Neon.mint else Neon.amber, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "${vm.allSongs.size} τραγούδια · ${vm.library.lists.size} λίστες", color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                "αντίγραφο: " + if (vm.lastBackup > 0) SimpleDateFormat("d MMM", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ",
+                color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+            )
+        }
+    }
+}
+
+/** A small picture of a look of the tools, to choose it. */
+@Composable
+private fun LookTile(look: TunerLook, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(if (on) p.accentSoft else Color.Transparent)
+            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else p.line, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val frame = TunerFrame(6, 2, setOf(0, 1), heard = true, inTune = false, cents = -10f, phase = 0.6f, flash = 0f, pairs = false)
+        Box(Modifier.size(width = 64.dp, height = 54.dp)) {
+            when (look) {
+                TunerLook.Laser -> LaserView(frame)
+                TunerLook.Planet -> PlanetView(frame)
+                TunerLook.Hologram -> HologramView(frame)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(look.label, color = if (on) p.text else p.muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+    }
 }
