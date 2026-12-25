@@ -39,6 +39,21 @@ object AudioDecoder {
      * Downmixes channels and resamples with a box filter (which also low-passes).
      */
     fun decodeToMono(data: ByteArray, targetRate: Int, progress: (Float) -> Unit): FloatArray {
+        var whole: FloatArray? = null
+        decodeInParts(data, targetRate, Int.MAX_VALUE, progress) { part, _ -> whole = part }
+        return whole ?: FloatArray(0)
+    }
+
+    /** Seconds of sound in each part of a long video, at most: about 50 MB at a time. */
+    const val PART_SECONDS = 480
+
+    /**
+     * Like [decodeToMono], but hands the sound over in parts of at most [maxPart] samples,
+     * so a mix of two hours never has to fit in memory at once. Parts are about the same
+     * length, so the last one is not a few seconds alone. [sink] gets each part with the
+     * sample it starts at.
+     */
+    fun decodeInParts(data: ByteArray, targetRate: Int, maxPart: Int, progress: (Float) -> Unit, sink: (FloatArray, Long) -> Unit) {
         val extractor = MediaExtractor()
         extractor.setDataSource(ByteArrayDataSource(data))
         var track = -1
@@ -60,8 +75,19 @@ object AudioDecoder {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val estimated = if (durationUs > 0) (durationUs / 1_000_000.0 * targetRate).toInt() + targetRate else targetRate * 240
-        val out = FloatBuilder(estimated)
+        val estimatedL = if (durationUs > 0) (durationUs / 1_000_000.0 * targetRate).toLong() + targetRate else targetRate * 240L
+        val parts = ((estimatedL + maxPart - 1) / maxPart).coerceAtLeast(1)
+        val partLen = if (parts == 1L) Int.MAX_VALUE else ((estimatedL + parts - 1) / parts).toInt()
+        var out = FloatBuilder(minOf(estimatedL, maxPart.toLong()).toInt())
+        var partStart = 0L
+        fun emit(v: Float) {
+            out.add(v)
+            if (out.size >= partLen) {
+                sink(if (out.data.size == out.size) out.data else out.toArray(), partStart)
+                partStart += out.size
+                out = FloatBuilder(partLen)
+            }
+        }
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
@@ -120,7 +146,7 @@ object AudioDecoder {
                             m /= channels
                             val target = inIndex * targetRate / sampleRate
                             if (target != currentOut) {
-                                if (accCount > 0) out.add((acc / accCount).toFloat())
+                                if (accCount > 0) emit((acc / accCount).toFloat())
                                 acc = 0.0; accCount = 0
                                 currentOut = target
                             }
@@ -132,13 +158,13 @@ object AudioDecoder {
                     }
                 }
             }
-            if (accCount > 0) out.add((acc / accCount).toFloat())
+            if (accCount > 0) emit((acc / accCount).toFloat())
         } finally {
             codec.stop()
             codec.release()
             extractor.release()
         }
+        if (out.size > 0) sink(out.toArray(), partStart)
         progress(1f)
-        return out.toArray()
     }
 }

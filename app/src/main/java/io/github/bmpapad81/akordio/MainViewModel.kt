@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.bmpapad81.akordio.analysis.AnalysisResult
 import io.github.bmpapad81.akordio.analysis.Analyzer
 import io.github.bmpapad81.akordio.analysis.BeatThis
 import io.github.bmpapad81.akordio.analysis.ChordNet
@@ -568,27 +569,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val bytes = YouTubeRepo.readAudio(audio.audioUrl) { f ->
                     _analysis.value = _analysis.value.copy(step = 0, fraction = f * 0.6f)
                 }
-                val samples = AudioDecoder.decodeToMono(bytes, Analyzer.SAMPLE_RATE) { f ->
-                    _analysis.value = _analysis.value.copy(step = 0, fraction = 0.6f + f * 0.4f)
-                }
                 // the AI model; if it can't start on this phone, the classic method takes over
                 val net = if (method == AnalysisMethod.Ai) runCatching { ChordNet(getApplication<Application>()) }.getOrNull() else null
-                val onProgress = Analyzer.Progress { step, f ->
-                    _analysis.value = _analysis.value.copy(step = step, fraction = f)
-                }
                 // the AI for the beats and bars goes with the AI for the chords
                 val beat = if (net != null) runCatching { BeatThis(getApplication<Application>()) }.getOrNull() else null
                 var usedAi = net != null
+                // a long video (a mix of an hour or two) is decoded and analysed a part at a time
+                val maxPart = AudioDecoder.PART_SECONDS * Analyzer.SAMPLE_RATE
+                val partsGuess = maxOf(1, kotlin.math.ceil(audio.item.durationSec.toDouble() / AudioDecoder.PART_SECONDS).toInt())
+                val parts = ArrayList<Pair<AnalysisResult, Float>>()
                 val result = try {
-                    try {
-                        Analyzer().analyze(samples, onProgress, net, beat)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (net == null) throw e
-                        usedAi = false
-                        Analyzer().analyze(samples, onProgress, null)
+                    AudioDecoder.decodeInParts(bytes, Analyzer.SAMPLE_RATE, maxPart, { f ->
+                        if (parts.isEmpty()) _analysis.value = _analysis.value.copy(step = 0, fraction = 0.6f + f * 0.4f / partsGuess)
+                    }) { samples, start ->
+                        val k = parts.size
+                        val onProgress = Analyzer.Progress { step, f ->
+                            _analysis.value = _analysis.value.copy(step = step, fraction = ((k + f) / maxOf(partsGuess, k + 1)).coerceAtMost(1f))
+                        }
+                        val part = try {
+                            try {
+                                Analyzer().analyze(samples, onProgress, net, beat)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (net == null) throw e
+                                usedAi = false
+                                Analyzer().analyze(samples, onProgress, null)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // a few seconds at the very end of a long mix may be too short to analyse
+                            if (k == 0) throw e else null
+                        }
+                        if (part != null) parts.add(part to start.toFloat() / Analyzer.SAMPLE_RATE)
                     }
+                    if (parts.isEmpty()) throw IllegalStateException("Δεν βρέθηκε ήχος στο τραγούδι")
+                    Analyzer.join(parts)
                 } finally {
                     net?.close()
                     beat?.close()
@@ -624,6 +641,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: OutOfMemoryError) {
+                _analysis.value = _analysis.value.copy(error = "Δεν χωράει στη μνήμη του κινητού. Κλείσε άλλες εφαρμογές και δοκίμασε ξανά.")
             } catch (e: Throwable) {
                 _analysis.value = _analysis.value.copy(error = e.message ?: e.javaClass.simpleName)
             }

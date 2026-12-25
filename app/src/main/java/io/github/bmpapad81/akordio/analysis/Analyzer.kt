@@ -670,6 +670,47 @@ class Analyzer(private val sr: Int = SAMPLE_RATE) {
     private class Template(val name: String, val root: Int, val weights: DoubleArray)
 
     companion object {
+        /**
+         * Puts together the parts of a long video, each analysed alone and starting at the
+         * given second. The bars keep one count across the joins: a part starts a beat or two
+         * later if that is what keeps its first bar on the bar line.
+         */
+        fun join(parts: List<Pair<AnalysisResult, Float>>): AnalysisResult {
+            if (parts.size == 1 && parts[0].second == 0f) return parts[0].first
+            val meter = parts.groupingBy { it.first.meter }.eachCount().maxByOrNull { it.value }!!.key
+            val downbeat = parts[0].first.downbeat % meter
+            val beats = ArrayList<Float>()
+            val chords = ArrayList<String>()
+            val alts = ArrayList<String>()
+            val detail = ArrayList<String>()
+            val keys = HashMap<String, Int>()
+            for ((r, offset) in parts) {
+                val n = r.beats.size
+                val skip = if (beats.isEmpty()) 0 else Math.floorMod(beats.size + r.downbeat - downbeat, meter)
+                for (i in skip until n) {
+                    val t = r.beats[i] + offset
+                    if (beats.isNotEmpty() && t <= beats.last() + 0.05f) continue
+                    beats.add(t)
+                    chords.add(r.chords.getOrElse(i) { "N" })
+                    alts.add(r.alts.getOrElse(i) { "" })
+                    detail.add(r.detail.getOrElse(i) { r.chords.getOrElse(i) { "N" } })
+                }
+                keys[r.key] = (keys[r.key] ?: 0) + n
+            }
+            val gaps = (1 until beats.size).map { beats[it] - beats[it - 1] }.filter { it > 0.1f }.sorted()
+            val bpm = if (gaps.isEmpty()) parts[0].first.bpm else 60f / gaps[gaps.size / 2]
+            return AnalysisResult(
+                bpm = bpm,
+                beats = beats.toFloatArray(),
+                chords = chords,
+                key = keys.maxByOrNull { it.value }!!.key,
+                downbeat = downbeat,
+                alts = alts,
+                meter = meter,
+                detail = if (parts.all { it.first.detail.isEmpty() }) emptyList() else detail,
+            )
+        }
+
         const val SAMPLE_RATE = 22050
         const val STEP_RHYTHM = 1
         const val STEP_CHORDS = 2

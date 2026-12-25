@@ -103,7 +103,10 @@ object YouTubeRepo {
      */
     fun readAudio(audioUrl: String, progress: (Float) -> Unit): ByteArray {
         val total = Regex("[?&]clen=(\\d+)").find(audioUrl)?.groupValues?.get(1)?.toLongOrNull()
-        val out = ByteArrayOutputStream(total?.toInt() ?: (4 shl 20))
+        // with the size known, one array is filled in place: a long mix is not held twice
+        val exact = total?.takeIf { it in 1..Int.MAX_VALUE }?.let { ByteArray(it.toInt()) }
+        var filled = 0
+        val out = ByteArrayOutputStream(if (exact != null) 32 else 4 shl 20)
         val chunk = 1L shl 20
         var start = 0L
         var requestNumber = 0
@@ -132,14 +135,18 @@ object YouTubeRepo {
             client.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("Το YouTube απάντησε ${resp.code}")
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
-                out.write(bytes)
-                if (total != null) progress(minOf(1f, out.size().toFloat() / total))
+                if (exact != null) {
+                    val n = minOf(bytes.size, exact.size - filled)
+                    System.arraycopy(bytes, 0, exact, filled, n)
+                    filled += n
+                } else out.write(bytes)
+                if (total != null) progress(minOf(1f, (if (exact != null) filled else out.size()).toFloat() / total))
                 if (bytes.isEmpty() || (total == null && bytes.size < chunk)) {
-                    return out.toByteArray()
+                    return exact?.let { if (filled == it.size) it else it.copyOf(filled) } ?: out.toByteArray()
                 }
             }
             start = end + 1
         }
-        return out.toByteArray()
+        return exact?.let { if (filled == it.size) it else it.copyOf(filled) } ?: out.toByteArray()
     }
 }
