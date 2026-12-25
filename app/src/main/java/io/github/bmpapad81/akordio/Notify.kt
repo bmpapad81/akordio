@@ -17,6 +17,7 @@ object Notify {
     const val EXTRA_OPEN = "akordio.open"
     const val OPEN_UPDATE = "update"
     const val OPEN_BACKUP = "backup"
+    const val OPEN_ANALYSIS = "analysis"
     private const val CHANNEL = "akordio"
 
     fun allowed(context: Context): Boolean =

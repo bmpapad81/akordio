@@ -279,13 +279,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun strip(s: String): String =
         java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
-    private val _analysis = MutableStateFlow(AnalysisState())
+    // the analysis belongs to the app, not to this screen: it goes on after "back" closes the app
+    private val _analysis = AnalysisRunner.state
     val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
 
-    private var job: Job? = null
+    private var job: Job?
+        get() = AnalysisRunner.job
+        set(v) { AnalysisRunner.job = v }
+
+    private val doneHere: (SavedSong) -> Unit = { song -> finished(song) }
+    private val cancelHere: () -> Unit = { cancelAnalysis() }
 
     init {
         refreshRecent()
+        AnalysisRunner.onDone = doneHere
+        AnalysisRunner.onCancel = cancelHere
+    }
+
+    override fun onCleared() {
+        if (AnalysisRunner.onDone === doneHere) AnalysisRunner.onDone = null
+        if (AnalysisRunner.onCancel === cancelHere) AnalysisRunner.onCancel = null
+        super.onCleared()
+    }
+
+    /** A song is analysed and saved: open it if its screen is still open, else show the card on Home. */
+    private fun finished(song: SavedSong) {
+        unhide(song.videoId)
+        refreshRecent()
+        if ((screen as? Screen.Analyzing)?.item?.videoId == song.videoId) {
+            _analysis.value = AnalysisState()
+            openSaved(song)
+        } else {
+            _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = song.bpm, done = song)
+        }
     }
 
     private fun refreshRecent() {
@@ -562,7 +588,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         queue = emptyList()
         if (show) screen = Screen.Analyzing(item)
         _analysis.value = AnalysisState(title = item.title, artist = item.artist, item = item)
-        job = viewModelScope.launch(Dispatchers.Default) {
+        AnalysisService.start(getApplication())
+        job = AnalysisRunner.scope.launch {
             try {
                 val audio = YouTubeRepo.audioFor(item.url)
                 _analysis.value = _analysis.value.copy(title = audio.item.title, artist = audio.item.artist)
@@ -630,14 +657,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
                 withContext(Dispatchers.IO) { store.save(song) }
                 withContext(Dispatchers.Main) {
-                    unhide(song.videoId)
-                    refreshRecent()
-                    if ((screen as? Screen.Analyzing)?.item?.videoId == item.videoId) {
-                        _analysis.value = AnalysisState()
-                        openSaved(song)
-                    } else {
-                        _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm, done = song)
-                    }
+                    val live = AnalysisRunner.onDone
+                    if (live != null) live(song)
+                    else _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm, done = song)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

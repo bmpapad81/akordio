@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 if (vm.update == null) vm.checkForUpdates(manual = true)
             }
             Notify.OPEN_BACKUP -> { vm.tab = Tab.Settings }
+            Notify.OPEN_ANALYSIS -> vm.openAnalysis()
         }
         // "Share" from the YouTube app straight into Akordio
         if (intent?.action != Intent.ACTION_SEND) return
