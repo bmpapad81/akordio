@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.music.pretty
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -577,7 +578,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                     val diagram = look == TunerLook.Laser || showDiagram
                     if (diagram) {
                         Text(
-                            chord.replace("#", "♯"), color = Neon.ice, fontSize = 60.sp, fontWeight = FontWeight.Black, lineHeight = 60.sp,
+                            chord.pretty(), color = Neon.ice, fontSize = 60.sp, fontWeight = FontWeight.Black, lineHeight = 60.sp,
                             style = glowStyle(Neon.cyan),
                         )
                         Text(Music.keyNameGreek(chord), color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace)
@@ -618,7 +619,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                 last.forEachIndexed { i, c ->
                     val now = i == last.lastIndex
                     Text(
-                        c.replace("#", "♯"), color = if (now) Neon.ice else Neon.label, fontSize = TextSizes.body,
+                        c.pretty(), color = if (now) Neon.ice else Neon.label, fontSize = TextSizes.body,
                         fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.clip(RoundedCornerShape(Corners.m))
                             .background(if (now) Neon.cyan.copy(alpha = 0.12f) else Color.Transparent)
@@ -795,7 +796,7 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
                                     .border(1.dp, if (t == null) Color.Transparent else Neon.cyan.copy(alpha = 0.35f), RoundedCornerShape(Corners.s))
                                     .padding(horizontal = 6.dp, vertical = 8.dp),
                             ) {
-                                Text((t ?: "").replace("#", "♯"), color = Neon.ice, fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold,
+                                Text((t ?: "").pretty(), color = Neon.ice, fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold,
                                     fontFamily = FontFamily.Monospace, maxLines = 1)
                             }
                         }

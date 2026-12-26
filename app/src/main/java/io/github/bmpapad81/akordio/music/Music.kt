@@ -46,7 +46,7 @@ enum class Instrument(val label: String, val short: String, val tuning: IntArray
 
 object Music {
     val NAMES = listOf("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
-    private val GREEK = listOf("Ντο", "Ντο#", "Ρε", "Μι♭", "Μι", "Φα", "Φα#", "Σολ", "Λα♭", "Λα", "Σι♭", "Σι")
+    private val GREEK = listOf("Ντο", "Ντο♯", "Ρε", "Μι♭", "Μι", "Φα", "Φα♯", "Σολ", "Λα♭", "Λα", "Σι♭", "Σι")
     private val ALIASES = mapOf("Db" to 1, "D#" to 3, "Gb" to 6, "G#" to 8, "A#" to 10)
 
     /** Splits "F#m" into (6, "m"). Returns null for "N" or unknown names. */
@@ -379,3 +379,8 @@ object Music {
         "Csus2" to s("-1,3,0,0,1,0", "0,3,0,0,1,0"),
     )
 }
+
+private val FLAT = Regex("(?<=[A-G0-9])b")
+
+/** A chord or key name as people read it: "Bb7/F#" -> "B♭7/F♯". Stored names keep b and #. */
+fun String.pretty(): String = FLAT.replace(this, "♭").replace("#", "♯")

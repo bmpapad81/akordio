@@ -11,7 +11,7 @@ fun AppSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = on, onCheckedChange = onChange,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
+            checkedThumbColor = androidx.compose.ui.graphics.Color.White, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
             uncheckedThumbColor = p.muted, uncheckedTrackColor = p.panel2, uncheckedBorderColor = p.line,
         ),
     )

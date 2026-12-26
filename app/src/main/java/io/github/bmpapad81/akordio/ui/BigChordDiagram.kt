@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.music.pretty
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +69,7 @@ fun BigChordDiagram(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Arrow("‹", ink, canBrowse, onPrev)
             Text(
-                chord.replace("#", "♯"),
+                chord.pretty(),
                 color = ink,
                 fontSize = (width.value / 4.4f).sp,
                 fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Normal,

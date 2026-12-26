@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.music.pretty
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -52,7 +53,7 @@ fun ChordDiagram(
             drawDiagram(shape.frets, shape.fingers, shape.baseFret, shape.barreFret(), measurer, ink, inkText, p.string, p.muted)
         }
         Text(
-            chord.replace("#", "♯"),
+            chord.pretty(),
             color = nameColor,
             fontSize = (width.value / 5.2f).sp,
             fontWeight = FontWeight.Medium

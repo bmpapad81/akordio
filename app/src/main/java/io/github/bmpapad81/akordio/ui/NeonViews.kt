@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.music.pretty
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.Canvas
@@ -151,13 +152,13 @@ fun ChordPlanet(chord: String, before: List<String>, sure: Float, live: Boolean,
         drawCircle(Color(0xFF0B2A30), core, c)
         drawCircle(Neon.cyan.copy(alpha = if (live) 0.35f else 0.15f), core + 4 * d, c, style = Stroke(7f * d))
         drawCircle(if (live) Neon.cyan else Neon.idle, core, c, style = Stroke(2.5f * d))
-        label(tm, chord.replace("#", "♯"), c, if (chord.length > 3) 34f else 46f, Neon.ice)
+        label(tm, chord.pretty(), c, if (chord.length > 3) 34f else 46f, Neon.ice)
         before.takeLast(4).reversed().forEachIndexed { k, name ->
             val a = (200f + k * 55f) * PI.toFloat() / 180f + phase * 0.05f
             val m = Offset(c.x + cos(a) * ring * 1.25f, c.y + sin(a) * ring * 0.9f)
             drawCircle(Color(0xFF0B1A22), 17f * d, m)
             drawCircle(Neon.violet.copy(alpha = 0.7f - k * 0.12f), 17f * d, m, style = Stroke(1.5f * d))
-            label(tm, name.replace("#", "♯"), m, 12f, Color(0xFFC4B5FD))
+            label(tm, name.pretty(), m, 12f, Color(0xFFC4B5FD))
         }
     }
 }
@@ -214,7 +215,7 @@ fun ChordHologram(chord: String, pcs: IntArray?, sure: Float, phase: Float, modi
                 style = Stroke(1.5f * d, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2f * d, 8f * d))),
             )
         }
-        label(tm, chord.replace("#", "♯"), c, if (chord.length > 3) 26f else 34f, Neon.ice)
+        label(tm, chord.pretty(), c, if (chord.length > 3) 26f else 34f, Neon.ice)
     }
 }
 

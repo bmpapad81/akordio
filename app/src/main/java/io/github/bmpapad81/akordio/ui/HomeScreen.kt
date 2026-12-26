@@ -2,6 +2,7 @@
 
 package io.github.bmpapad81.akordio.ui
 
+import io.github.bmpapad81.akordio.music.pretty
 import androidx.compose.material3.minimumInteractiveComponentSize
 import io.github.bmpapad81.akordio.data.MicSongs
 import android.content.ClipDescription
@@ -516,7 +517,7 @@ private fun ContinueCard(s: SavedSong, onClick: () -> Unit, onLongClick: () -> U
             if (s.thumbnail != null) AsyncImage(s.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (s.key.isNotEmpty()) {
                 Text(
-                    s.key.replace("#", "♯"), color = Color.White, fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold,
+                    s.key.pretty(), color = Color.White, fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(Corners.s))
                         .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 7.dp, vertical = 3.dp),
                 )
@@ -664,7 +665,7 @@ private fun KeyWheel(vm: MainViewModel) {
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            k.name.replace("#", "♯"), fontSize = if (k.minor) 11.sp else 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                            k.name.pretty(), fontSize = if (k.minor) 11.sp else 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             color = if (on) p.onAccent else if (n > 0) p.text else p.dim,
                         )
                         if (n > 0) Text("$n", fontSize = TextSizes.caption, lineHeight = 9.sp, color = if (on) p.onAccent else p.muted)
@@ -672,7 +673,7 @@ private fun KeyWheel(vm: MainViewModel) {
                 }
             }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(pick?.name?.replace("#", "♯") ?: "Όλες", color = p.accent, fontSize = if (pick == null) 18.sp else 28.sp, fontWeight = FontWeight.Black)
+                Text(pick?.name?.pretty() ?: "Όλες", color = p.accent, fontSize = if (pick == null) 18.sp else 28.sp, fontWeight = FontWeight.Black)
                 Text(
                     if (pick == null) "πάτα μια τονικότητα" else { val n = counts[pick] ?: 0; if (n == 1) "1 τραγούδι" else "$n τραγούδια" },
                     color = p.muted, fontSize = TextSizes.caption,
@@ -681,7 +682,7 @@ private fun KeyWheel(vm: MainViewModel) {
         }
         if (pick != null) {
             Text(
-                "Σε ${pick.name.replace("#", "♯")} και συγγενικές (${pick.related().joinToString(", ") { it.name.replace("#", "♯") }})",
+                "Σε ${pick.name.pretty()} και συγγενικές (${pick.related().joinToString(", ") { it.name.pretty() }})",
                 color = p.dim, fontSize = TextSizes.caption, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
             )
         }
@@ -928,7 +929,7 @@ private fun SongRow(
         if (!key.isNullOrEmpty() && (summary == null || summary.count == 0)) {
             Spacer(Modifier.width(8.dp))
             Text(
-                key.replace("#", "♯"), color = p.accent, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold,
+                key.pretty(), color = p.accent, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(Corners.s)).background(p.accentSoft).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
@@ -962,7 +963,7 @@ private fun ChordStrip(summary: ChordSummary, key: String?) {
             chips.forEachIndexed { i, c ->
                 val isKey = i == 0 && key != null && c == key
                 Text(
-                    c.replace("#", "♯"), fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                    c.pretty(), fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     color = if (isKey) p.accent else p.text,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp))
                         .background(if (isKey) p.accentSoft else p.text.copy(alpha = 0.08f))
@@ -1028,7 +1029,7 @@ private fun SongSheet(vm: MainViewModel, song: SavedSong, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(song.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOf(song.artist, song.key.replace("#", "♯"), "%.0f BPM".format(song.bpm)).filter { it.isNotBlank() }.joinToString(" · "),
+                        listOf(song.artist, song.key.pretty(), "%.0f BPM".format(song.bpm)).filter { it.isNotBlank() }.joinToString(" · "),
                         color = p.muted, fontSize = TextSizes.small, maxLines = 1,
                     )
                 }
