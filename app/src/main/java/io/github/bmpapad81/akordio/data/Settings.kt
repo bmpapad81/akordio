@@ -26,6 +26,9 @@ enum class TextSize(val label: String, val scale: Float) {
     Large("Μεγάλα", 1.2f),
 }
 
+/** When the next song is analysed while this one plays. */
+enum class Prefetch(val label: String) { Always("Πάντα"), WifiOnly("Μόνο Wi-Fi"), Never("Όχι") }
+
 enum class DiagramSize(val label: String, val scale: Float) {
     Small("Μικρά", 0.85f),
     Normal("Κανονικά", 1f),
@@ -71,6 +74,11 @@ data class Settings(
     val analysisMethod: AnalysisMethod = AnalysisMethod.Ai,
     /** Show the chords with their colour (Am7, Gsus4…) where the analysis found it. */
     val detailedChords: Boolean = false,
+    /** After a song from YouTube, a related one, as YouTube does. */
+    val autoNext: Boolean = true,
+    val prefetch: Prefetch = Prefetch.WifiOnly,
+    /** No mixes or other videos over 10 minutes as the next song. */
+    val skipLong: Boolean = true,
 )
 
 class SettingsStore(context: Context) {
@@ -92,6 +100,9 @@ class SettingsStore(context: Context) {
         backupReminder = prefs.getBoolean("backupReminder", false),
         analysisMethod = enumOr(prefs.getString("analysisMethod", null), AnalysisMethod.Ai),
         detailedChords = prefs.getBoolean("detailedChords", false),
+        autoNext = prefs.getBoolean("autoNext", true),
+        prefetch = Prefetch.entries.firstOrNull { it.name == prefs.getString("prefetch", null) } ?: Prefetch.WifiOnly,
+        skipLong = prefs.getBoolean("skipLong", true),
     )
 
     fun save(s: Settings) {
@@ -111,6 +122,9 @@ class SettingsStore(context: Context) {
             .putBoolean("backupReminder", s.backupReminder)
             .putString("analysisMethod", s.analysisMethod.name)
             .putBoolean("detailedChords", s.detailedChords)
+            .putBoolean("autoNext", s.autoNext)
+            .putString("prefetch", s.prefetch.name)
+            .putBoolean("skipLong", s.skipLong)
             .apply()
     }
 

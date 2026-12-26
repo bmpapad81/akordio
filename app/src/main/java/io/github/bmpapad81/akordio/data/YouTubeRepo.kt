@@ -68,6 +68,13 @@ object YouTubeRepo {
         thumbnail = thumbnails.maxByOrNull { it.width }?.url,
     )
 
+    /** The videos YouTube suggests next to this one ("up next"), in its order. */
+    fun related(url: String): List<SongItem> {
+        init()
+        val info = StreamInfo.getInfo(yt, url)
+        return info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toSong() }
+    }
+
     fun idOf(url: String): String = yt.streamLHFactory.fromUrl(url).id
 
     /** Finds the song and its best audio-only stream. */

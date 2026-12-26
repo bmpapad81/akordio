@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,6 +122,13 @@ fun PlayerScreen(
     autoPlay: Boolean = false,
     /** The video reached its end (the next song of a list opens). */
     onEnded: () -> Unit = {},
+    /** The related song that plays after this one, as on YouTube. */
+    upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext? = null,
+    showNext: Boolean = false,
+    countdown: Int? = null,
+    onNextNow: () -> Unit = {},
+    onNextOther: () -> Unit = {},
+    onCancelCountdown: () -> Unit = {},
 ) {
     val ended by androidx.compose.runtime.rememberUpdatedState(onEnded)
     val p = LocalPalette.current
@@ -280,6 +288,7 @@ fun PlayerScreen(
             },
             modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
         )
+        if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
 
         // view switch + position
@@ -488,6 +497,7 @@ fun PlayerScreen(
                 val t = minOf(total, now + 10f); player?.seekTo(t); clock.sync(t)
             }
         }
+        if (showNext && !mic) NextCard(upNext, settings.autoNext, { on -> onSettings { it.copy(autoNext = on) } }, onNextNow, onNextOther)
         Spacer(Modifier.height(8.dp))
     }
 
@@ -756,4 +766,101 @@ private fun ReanalyzeDialog(
         confirmButton = { TextButton(onClick = { onConfirm(method, keep && song.editCount > 0) }) { Text("Ανάλυση", color = p.accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Άκυρο", color = p.muted) } },
     )
+}
+
+
+/** "ΕΠΟΜΕΝΟ": the related song that plays after this one, with its switch, "↻" for another and "▶▶" to go now. */
+@Composable
+private fun NextCard(
+    next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, on: Boolean, onSwitch: (Boolean) -> Unit,
+    onNow: () -> Unit, onOther: () -> Unit,
+) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)
+            .border(1.dp, p.line, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ΕΠΟΜΕΝΟ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Text("Αυτόματα", color = p.text, fontSize = 13.sp)
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.Switch(
+                checked = on, onCheckedChange = onSwitch,
+                colors = androidx.compose.material3.SwitchDefaults.colors(
+                    checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
+                    uncheckedThumbColor = p.muted, uncheckedTrackColor = p.panel2, uncheckedBorderColor = p.line,
+                ),
+            )
+        }
+        if (!on) {
+            Text("Κλειστό: στο τέλος το τραγούδι σταματά.", color = p.muted, fontSize = 13.sp)
+        } else if (next == null) {
+            Text("Ψάχνω σχετικό τραγούδι…", color = p.muted, fontSize = 13.sp)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(p.panel2)) {
+                if (next.item.thumbnail != null) coil.compose.AsyncImage(
+                    next.item.thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(next.item.title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val (status, good) = when {
+                    next.ready != null -> "✓ Έτοιμο · οι συγχορδίες περιμένουν" to true
+                    next.failed -> "Δεν αναλύθηκε από πριν · θα αναλυθεί όταν έρθει" to false
+                    next.fraction != null -> "Αναλύεται από τώρα… ${(next.fraction * 100).toInt()}%" to false
+                    else -> "Θα αναλυθεί όταν έρθει (ή με Wi-Fi)" to false
+                }
+                Text(status, color = if (good) Color(0xFF16A34A) else p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                next.fraction?.takeIf { next.ready == null && !next.failed }?.let { f ->
+                    Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
+                        Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(4.dp).background(p.accent))
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).border(1.dp, p.line, CircleShape).clickable(onClick = onOther),
+                contentAlignment = Alignment.Center,
+            ) { AppIcon(AppIconName.Refresh, p.text, 18.dp) }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(p.accent).clickable(onClick = onNow),
+                contentAlignment = Alignment.Center,
+            ) { Text("▶▶", color = p.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** Over the video at the end of a song: "Επόμενο σε 5", with "Ακύρωση" and "Παίξε τώρα". */
+@Composable
+private fun NextCountdown(next: io.github.bmpapad81.akordio.MainViewModel.UpNext, seconds: Int, onNow: () -> Unit, onCancel: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color(0xD9000000)).padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        Text("Επόμενο σε", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        Box(contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { seconds / 5f }, color = Color.White, trackColor = Color.White.copy(alpha = 0.25f),
+                strokeWidth = 4.dp, modifier = Modifier.size(48.dp),
+            )
+            Text("$seconds", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(next.item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Ακύρωση", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onCancel).padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+            Text(
+                "Παίξε τώρα", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White)
+                    .clickable(onClick = onNow).padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
 }

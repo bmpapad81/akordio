@@ -61,7 +61,7 @@ const val AUTHOR = "Babis-Marios Papadopoulos (bmousis)"
 /** The groups of the settings: each one is a row of the list and a page of its own. */
 private enum class Group(val title: String, val glyph: String, val tint: Long, val words: String) {
     Look("Εμφάνιση", "◐", 0xFF3B82F6, "θέμα χρώμα εικονίδια στυλ εργαλείων σκούρο ανοιχτό oled aurora νέον material"),
-    Song("Τραγούδι", "♫", 0xFF14B8A6, "οθόνη ανοιχτή μέγεθος διαγραμμάτων συγχορδίες απλές αναλυτικές"),
+    Song("Τραγούδι", "♫", 0xFF14B8A6, "οθόνη ανοιχτή μέγεθος διαγραμμάτων συγχορδίες απλές αναλυτικές επόμενο αυτόματα σχετικά wi-fi mix"),
     Analysis("Ανάλυση", "✦", 0xFF8B5CF6, "τρόπος ai κλασική μοντέλο"),
     Instrument("Όργανο", "♪", 0xFFF59E0B, "κιθάρα μπουζούκι ουκουλέλε πιάνο μπαγλαμάς αριστερόχειρας"),
     Tuning("Κούρδισμα", "Ψ", 0xFFEC4899, "φωνή θόρυβος δόνηση κουρδιστήρι"),
@@ -92,7 +92,7 @@ private fun SettingsHome(vm: MainViewModel, onBack: (() -> Unit)?, onOpen: (Grou
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     fun summary(g: Group): String = when (g) {
         Group.Look -> s.theme.label + if (s.theme in listOf(ThemeMode.System, ThemeMode.Dark, ThemeMode.Light, ThemeMode.Oled)) " · " + (ACCENTS.getOrNull(s.accent)?.name ?: "") else ""
-        Group.Song -> (if (s.keepScreenOn) "Οθόνη ανοιχτή" else "Οθόνη όπως το κινητό") + " · " + s.diagramSize.label + " · " + (if (s.detailedChords) "Αναλυτικές" else "Απλές")
+        Group.Song -> (if (s.keepScreenOn) "Οθόνη ανοιχτή" else "Οθόνη όπως το κινητό") + " · " + s.diagramSize.label + " · " + (if (s.detailedChords) "Αναλυτικές" else "Απλές") + if (s.autoNext) " · Αυτόματα το επόμενο" else ""
         Group.Analysis -> s.analysisMethod.label
         Group.Instrument -> s.instrument.short + if (s.leftHanded) " · αριστερόχειρας" else " · δεξιόχειρας"
         Group.Tuning -> listOfNotNull("φωνή".takeIf { ToolPrefs.voice }, "θόρυβος".takeIf { ToolPrefs.noise }, "δόνηση".takeIf { ToolPrefs.haptic }).joinToString(" · ").ifEmpty { "Χωρίς ειδοποιήσεις" }
@@ -255,6 +255,18 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
             }
             Item("Συγχορδίες", "Αναλυτικές: με 7, maj7, m7, sus όπου τις βρήκε το AI. Για τραγούδια που αναλύθηκαν από την έκδοση 0.9.0.", last = true) {
                 Segmented(listOf("Απλές" to false, "Αναλυτικές" to true), s.detailedChords) { v -> vm.updateSettings { it.copy(detailedChords = v) } }
+            }
+        }
+
+        if (group == Group.Song) Section("ΕΠΟΜΕΝΟ ΤΡΑΓΟΥΔΙ") {
+            Item("Αυτόματα το επόμενο", "Στο τέλος παίζει ένα σχετικό τραγούδι από το YouTube, όπως στο YouTube. Όχι όταν παίζεις λίστα.") {
+                Toggle(s.autoNext) { vm.updateSettings { it.copy(autoNext = !it.autoNext) } }
+            }
+            Item("Ανάλυση από πριν", "Οι συγχορδίες του επόμενου βρίσκονται όσο παίζει το τωρινό. Αν δεν το ανοίξεις, σβήνεται.") {
+                Segmented(io.github.bmpapad81.akordio.data.Prefetch.entries.map { it.label to it }, s.prefetch) { v -> vm.updateSettings { it.copy(prefetch = v) } }
+            }
+            Item("Χωρίς mix και μεγάλα βίντεο", "Παραλείπει βίντεο πάνω από 10 λεπτά", last = true) {
+                Toggle(s.skipLong) { vm.updateSettings { it.copy(skipLong = !it.skipLong) } }
             }
         }
 

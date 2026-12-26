@@ -127,8 +127,14 @@ class MainActivity : ComponentActivity() {
                                     onSettings = vm::updateSettings,
                                     onOpenAllSettings = { vm.settingsOverlay = true },
                                     keepScreenOn = vm.settings.keepScreenOn && !covered,
-                                    autoPlay = vm.playingList,
+                                    autoPlay = vm.playingList || vm.autoPlay,
                                     onEnded = vm::songEnded,
+                                    upNext = if (vm.playingList) null else vm.upNext,
+                                    showNext = !vm.playingList,
+                                    countdown = vm.countdown,
+                                    onNextNow = vm::playNext,
+                                    onNextOther = vm::otherNext,
+                                    onCancelCountdown = vm::cancelCountdown,
                                 )
                             }
                             if (vm.settingsOverlay) {

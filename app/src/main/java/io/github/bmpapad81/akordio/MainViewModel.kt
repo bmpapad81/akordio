@@ -309,6 +309,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if ((screen as? Screen.Analyzing)?.item?.videoId == song.videoId) {
             _analysis.value = AnalysisState()
             openSaved(song)
+            if (playWhenAnalysed == song.videoId) autoPlay = true
+            playWhenAnalysed = null
         } else {
             _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = song.bpm, done = song)
         }
@@ -506,7 +508,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The video of the song screen ended: on to the next song of the list, if one is playing. */
     fun songEnded() {
-        if (queue.isEmpty() || queuePos + 1 >= queue.size) return
+        if (queue.isEmpty()) {
+            if (settings.autoNext && upNext != null && countdown == null) {
+                countJob = viewModelScope.launch {
+                    for (i in 5 downTo 1) { countdown = i; kotlinx.coroutines.delay(1000) }
+                    countdown = null
+                    playNext()
+                }
+            }
+            return
+        }
+        if (queuePos + 1 >= queue.size) return
         queuePos++
         song(queue[queuePos])?.let { openSaved(it, keepQueue = true) }
     }
@@ -553,6 +565,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         returnTo = Screen.Home
         screen = Screen.Player(song)
+        autoPlay = false
+        prepareNext(song)
     }
 
     fun open(item: SongItem) {
@@ -580,86 +594,103 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Reads the song from YouTube and finds its beats and chords; nothing is saved here.
+     * [report] gets the step (0 reading, 1 rhythm, 2 chords, 3 key) and how far it is.
+     */
+    private fun analyzeSong(
+        item: SongItem, method: AnalysisMethod,
+        onInfo: (String, String) -> Unit = { _, _ -> },
+        report: (Int, Float) -> Unit = { _, _ -> },
+    ): SavedSong {
+            val audio = YouTubeRepo.audioFor(item.url)
+            onInfo(audio.item.title, audio.item.artist)
+            val bytes = YouTubeRepo.readAudio(audio.audioUrl) { f ->
+                report(0, f * 0.6f)
+            }
+            // the AI model; if it can't start on this phone, the classic method takes over
+            val net = if (method == AnalysisMethod.Ai) runCatching { ChordNet(getApplication<Application>()) }.getOrNull() else null
+            // the AI for the beats and bars goes with the AI for the chords
+            val beat = if (net != null) runCatching { BeatThis(getApplication<Application>()) }.getOrNull() else null
+            var usedAi = net != null
+            // a long video (a mix of an hour or two) is decoded and analysed a part at a time
+            val maxPart = AudioDecoder.PART_SECONDS * Analyzer.SAMPLE_RATE
+            val partsGuess = maxOf(1, kotlin.math.ceil(audio.item.durationSec.toDouble() / AudioDecoder.PART_SECONDS).toInt())
+            val parts = ArrayList<Pair<AnalysisResult, Float>>()
+            val result = try {
+                AudioDecoder.decodeInParts(bytes, Analyzer.SAMPLE_RATE, maxPart, { f ->
+                    if (parts.isEmpty()) report(0, 0.6f + f * 0.4f / partsGuess)
+                }) { samples, start ->
+                    val k = parts.size
+                    val onProgress = Analyzer.Progress { step, f ->
+                        report(step, ((k + f) / maxOf(partsGuess, k + 1)).coerceAtMost(1f))
+                    }
+                    val part = try {
+                        try {
+                            Analyzer().analyze(samples, onProgress, net, beat)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (net == null) throw e
+                            usedAi = false
+                            Analyzer().analyze(samples, onProgress, null)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // a few seconds at the very end of a long mix may be too short to analyse
+                        if (k == 0) throw e else null
+                    }
+                    if (part != null) parts.add(part to start.toFloat() / Analyzer.SAMPLE_RATE)
+                }
+                if (parts.isEmpty()) throw IllegalStateException("Δεν βρέθηκε ήχος στο τραγούδι")
+                Analyzer.join(parts)
+            } finally {
+                net?.close()
+                beat?.close()
+            }
+            return SavedSong(
+                videoId = audio.item.videoId,
+                url = audio.item.url,
+                title = audio.item.title,
+                artist = audio.item.artist,
+                durationSec = audio.item.durationSec,
+                thumbnail = audio.item.thumbnail ?: item.thumbnail,
+                bpm = result.bpm,
+                key = result.key,
+                downbeat = result.downbeat,
+                beats = result.beats.toList(),
+                chords = result.chords,
+                savedAt = System.currentTimeMillis(),
+                alts = result.alts,
+                method = if (usedAi) "ai" else "classic",
+                meter = result.meter,
+                detail = result.detail,
+            )
+    }
+
+    /**
      * Analyses a song. It goes on in the background when the user leaves the analysis screen;
      * Home shows its progress, and the song opens by itself only if its screen is still open.
      */
     private fun startAnalysis(item: SongItem, keepFrom: SavedSong? = null, method: AnalysisMethod = settings.analysisMethod, show: Boolean = true) {
         job?.cancel()
         queue = emptyList()
+        if (screen is Screen.Player) clearNext()
         if (show) screen = Screen.Analyzing(item)
         _analysis.value = AnalysisState(title = item.title, artist = item.artist, item = item)
         AnalysisService.start(getApplication())
         job = AnalysisRunner.scope.launch {
             try {
-                val audio = YouTubeRepo.audioFor(item.url)
-                _analysis.value = _analysis.value.copy(title = audio.item.title, artist = audio.item.artist)
-                val bytes = YouTubeRepo.readAudio(audio.audioUrl) { f ->
-                    _analysis.value = _analysis.value.copy(step = 0, fraction = f * 0.6f)
-                }
-                // the AI model; if it can't start on this phone, the classic method takes over
-                val net = if (method == AnalysisMethod.Ai) runCatching { ChordNet(getApplication<Application>()) }.getOrNull() else null
-                // the AI for the beats and bars goes with the AI for the chords
-                val beat = if (net != null) runCatching { BeatThis(getApplication<Application>()) }.getOrNull() else null
-                var usedAi = net != null
-                // a long video (a mix of an hour or two) is decoded and analysed a part at a time
-                val maxPart = AudioDecoder.PART_SECONDS * Analyzer.SAMPLE_RATE
-                val partsGuess = maxOf(1, kotlin.math.ceil(audio.item.durationSec.toDouble() / AudioDecoder.PART_SECONDS).toInt())
-                val parts = ArrayList<Pair<AnalysisResult, Float>>()
-                val result = try {
-                    AudioDecoder.decodeInParts(bytes, Analyzer.SAMPLE_RATE, maxPart, { f ->
-                        if (parts.isEmpty()) _analysis.value = _analysis.value.copy(step = 0, fraction = 0.6f + f * 0.4f / partsGuess)
-                    }) { samples, start ->
-                        val k = parts.size
-                        val onProgress = Analyzer.Progress { step, f ->
-                            _analysis.value = _analysis.value.copy(step = step, fraction = ((k + f) / maxOf(partsGuess, k + 1)).coerceAtMost(1f))
-                        }
-                        val part = try {
-                            try {
-                                Analyzer().analyze(samples, onProgress, net, beat)
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                if (net == null) throw e
-                                usedAi = false
-                                Analyzer().analyze(samples, onProgress, null)
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            // a few seconds at the very end of a long mix may be too short to analyse
-                            if (k == 0) throw e else null
-                        }
-                        if (part != null) parts.add(part to start.toFloat() / Analyzer.SAMPLE_RATE)
-                    }
-                    if (parts.isEmpty()) throw IllegalStateException("Δεν βρέθηκε ήχος στο τραγούδι")
-                    Analyzer.join(parts)
-                } finally {
-                    net?.close()
-                    beat?.close()
-                }
-                val song = SavedSong(
-                    videoId = audio.item.videoId,
-                    url = audio.item.url,
-                    title = audio.item.title,
-                    artist = audio.item.artist,
-                    durationSec = audio.item.durationSec,
-                    thumbnail = audio.item.thumbnail ?: item.thumbnail,
-                    bpm = result.bpm,
-                    key = result.key,
-                    downbeat = result.downbeat,
-                    beats = result.beats.toList(),
-                    chords = result.chords,
-                    savedAt = System.currentTimeMillis(),
-                    alts = result.alts,
-                    method = if (usedAi) "ai" else "classic",
-                    meter = result.meter,
-                    detail = result.detail,
+                val song = analyzeSong(
+                    item, method,
+                    onInfo = { t, a -> _analysis.value = _analysis.value.copy(title = t, artist = a) },
+                    report = { st, f -> _analysis.value = _analysis.value.copy(step = st, fraction = f) },
                 ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
                 withContext(Dispatchers.IO) { store.save(song) }
                 withContext(Dispatchers.Main) {
                     val live = AnalysisRunner.onDone
                     if (live != null) live(song)
-                    else _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = result.bpm, done = song)
+                    else _analysis.value = _analysis.value.copy(step = 4, fraction = 1f, bpm = song.bpm, done = song)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -673,7 +704,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Leaves the song or analysis screen; an analysis goes on in the background. */
     fun back() {
-        if (screen is Screen.Player) queue = emptyList()
+        if (screen is Screen.Player) { queue = emptyList(); clearNext() }
         screen = if (screen is Screen.Player) returnTo else Screen.Home
         returnTo = Screen.Home
         refreshRecent()
@@ -706,8 +737,149 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun updateSettings(change: (Settings) -> Settings) {
+        val before = settings
         settings = change(settings)
         settingsStore.save(settings)
+        if (before.autoNext != settings.autoNext || before.skipLong != settings.skipLong) {
+            clearNext()
+            (screen as? Screen.Player)?.song?.let { if (settings.autoNext) prepareNext(it) }
+        }
+    }
+
+    // ---------- the next song, as on YouTube ----------
+
+    /** The song that plays after this one: [ready] once its chords are found, [fraction] while they are being found. */
+    data class UpNext(val item: SongItem, val ready: SavedSong? = null, val fraction: Float? = null, val failed: Boolean = false)
+
+    var upNext by mutableStateOf<UpNext?>(null)
+        private set
+
+    /** Seconds left before the next song starts, at the end of a song. */
+    var countdown by mutableStateOf<Int?>(null)
+        private set
+
+    /** Start the video of the song that opens now (it came on its own after another one). */
+    var autoPlay by mutableStateOf(false)
+        private set
+
+    private var nextFor: String? = null
+    private var candidates: List<SongItem> = emptyList()
+    private val skipped = HashSet<String>()
+    /** Songs played since the app opened: never suggested again, so it does not go round in circles. */
+    private val played = LinkedHashSet<String>()
+    private var nextJob: Job? = null
+    private var countJob: Job? = null
+    private var playWhenAnalysed: String? = null
+
+    private fun clearNext() {
+        nextJob?.cancel()
+        nextJob = null
+        countJob?.cancel()
+        countJob = null
+        countdown = null
+        upNext = null
+        nextFor = null
+        candidates = emptyList()
+        skipped.clear()
+    }
+
+    /** Finds the next song for [song] and, if allowed, analyses it while [song] plays. */
+    private fun prepareNext(song: SavedSong) {
+        played += song.videoId
+        if (nextFor == song.videoId) return
+        clearNext()
+        if (!settings.autoNext || MicSongs.isMic(song) || queue.isNotEmpty()) return
+        nextFor = song.videoId
+        nextJob = viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) { runCatching { YouTubeRepo.related(song.url) }.getOrDefault(emptyList()) }
+            if (nextFor != song.videoId) return@launch
+            candidates = all
+            choose()
+        }
+    }
+
+    private fun suitable(it: SongItem): Boolean =
+        it.videoId !in played && it.videoId !in skipped && it.durationSec >= 60 &&
+            (!settings.skipLong || it.durationSec <= 600)
+
+    /** Takes the first suggestion not played or skipped and gets its chords ready. */
+    private suspend fun choose() {
+        val item = candidates.firstOrNull(::suitable)
+        if (item == null) { upNext = null; return }
+        upNext = UpNext(item)
+        val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
+        if (saved != null) { upNext = UpNext(item, ready = saved); return }
+        if (!prefetchAllowed()) return
+        // one analysis at a time: the one the user asked for goes first
+        while (_analysis.value.item != null && _analysis.value.done == null && _analysis.value.error == null) kotlinx.coroutines.delay(3000)
+        upNext = UpNext(item, fraction = 0f)
+        val me = kotlin.coroutines.coroutineContext[Job]
+        var shown = 0
+        val fresh = try {
+            withContext(Dispatchers.Default) {
+                analyzeSong(item, settings.analysisMethod, report = { st, f ->
+                    if (me?.isActive == false) throw kotlinx.coroutines.CancellationException()
+                    val v = ((st.coerceIn(0, 3) + f.coerceIn(0f, 1f)) / 4f)
+                    if ((v * 100).toInt() != shown) {
+                        shown = (v * 100).toInt()
+                        viewModelScope.launch { if (upNext?.item?.videoId == item.videoId && upNext?.ready == null) upNext = upNext?.copy(fraction = v) }
+                    }
+                })
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (upNext?.item?.videoId == item.videoId) upNext = UpNext(item, failed = true)
+            return
+        }
+        // kept in memory only: saved when it plays, gone if it does not
+        if (upNext?.item?.videoId == item.videoId) upNext = UpNext(item, ready = fresh.copy(savedAt = System.currentTimeMillis()))
+    }
+
+    private fun prefetchAllowed(): Boolean = when (settings.prefetch) {
+        io.github.bmpapad81.akordio.data.Prefetch.Never -> false
+        io.github.bmpapad81.akordio.data.Prefetch.Always -> true
+        io.github.bmpapad81.akordio.data.Prefetch.WifiOnly -> {
+            val cm = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+    }
+
+    /** "↻": another of the suggestions. */
+    fun otherNext() {
+        val cur = upNext ?: return
+        skipped += cur.item.videoId
+        nextJob?.cancel()
+        countJob?.cancel(); countdown = null
+        nextJob = viewModelScope.launch { choose() }
+    }
+
+    /** "▶▶", or the end of the countdown: the next song opens and plays. */
+    fun playNext() {
+        val next = upNext ?: return
+        countJob?.cancel(); countdown = null
+        nextJob?.cancel()
+        val ready = next.ready
+        if (ready != null) {
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) { if (store.get(ready.videoId) == null) store.save(ready) }
+                refreshRecent()
+                openSaved(ready)
+                autoPlay = true
+            }
+        } else {
+            playWhenAnalysed = next.item.videoId
+            upNext = null
+            nextFor = null
+            startAnalysis(next.item)
+        }
+    }
+
+    fun cancelCountdown() {
+        countJob?.cancel()
+        countJob = null
+        countdown = null
     }
 
     // ---------- chord-sheet PDF ----------
