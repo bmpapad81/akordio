@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -111,33 +112,33 @@ private fun SettingsHome(vm: MainViewModel, onBack: (() -> Unit)?, onOpen: (Grou
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+                Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable(onClick = onBack).padding(6.dp), contentAlignment = Alignment.Center) { AppIcon(AppIconName.Back, p.text) }
                 Spacer(Modifier.width(6.dp))
             }
-            Text("Ρυθμίσεις", color = p.text, fontSize = 28.sp, fontWeight = FontWeight.Black)
+            Text("Ρυθμίσεις", color = p.text, fontSize = TextSizes.display, fontWeight = FontWeight.Black)
         }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel)
-                .border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(p.panel)
+                .border(1.dp, p.line, RoundedCornerShape(Corners.l)).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIcon(AppIconName.Search, p.muted, 18.dp)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Αναζήτηση ρύθμισης", color = p.muted, fontSize = 15.sp)
+                if (query.isEmpty()) Text("Αναζήτηση ρύθμισης", color = p.muted, fontSize = TextSizes.body)
                 androidx.compose.foundation.text.BasicTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = p.text, fontSize = 15.sp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = p.text, fontSize = TextSizes.body),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(p.accent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (query.isNotEmpty()) Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable { query = "" }.padding(2.dp)) { AppIcon(AppIconName.Close, p.muted, 18.dp) }
+            if (query.isNotEmpty()) Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m)).clickable { query = "" }.padding(2.dp), contentAlignment = Alignment.Center) { AppIcon(AppIconName.Close, p.muted, 18.dp) }
         }
         if (shown.isEmpty()) {
-            Text("Δεν βρέθηκε ρύθμιση για «$query».", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+            Text("Δεν βρέθηκε ρύθμιση για «$query».", color = p.muted, fontSize = TextSizes.body, modifier = Modifier.padding(4.dp))
         } else Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(20.dp)),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.xl)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(Corners.xl)),
         ) {
             shown.forEachIndexed { i, g ->
                 val tint = Color(g.tint)
@@ -146,25 +147,25 @@ private fun SettingsHome(vm: MainViewModel, onBack: (() -> Unit)?, onOpen: (Grou
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = if (p.dark) 0.22f else 0.14f)),
+                        Modifier.size(40.dp).clip(RoundedCornerShape(Corners.m)).background(tint.copy(alpha = if (p.dark) 0.22f else 0.14f)),
                         contentAlignment = Alignment.Center,
-                    ) { Text(g.glyph, color = tint, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(g.glyph, color = tint, fontSize = TextSizes.title, fontWeight = FontWeight.Bold) }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(g.title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(summary(g), color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(g.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.SemiBold)
+                        Text(summary(g), color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     if (g == Group.Data && vm.update != null) {
-                        Box(Modifier.padding(end = 8.dp).size(9.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFFF59E0B)))
+                        Box(Modifier.padding(end = 8.dp).size(9.dp).clip(RoundedCornerShape(5.dp)).background(p.warn))
                     }
-                    Text("›", color = p.dim, fontSize = 22.sp)
+                    Text("›", color = p.dim, fontSize = TextSizes.headline)
                 }
                 if (i < shown.size - 1) Box(Modifier.fillMaxWidth().padding(start = 68.dp).height(1.dp).background(p.line))
             }
         }
         Text(
             "Το Akordio δεν συνδέεται με το YouTube ή την Google. Στο κινητό κρατιούνται μόνο οι συγχορδίες, ποτέ ήχος.",
-            color = p.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp),
+            color = p.dim, fontSize = TextSizes.caption, modifier = Modifier.padding(horizontal = 4.dp),
         )
         Spacer(Modifier.height(90.dp))
     }
@@ -187,15 +188,15 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+            Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable(onClick = onBack).padding(6.dp), contentAlignment = Alignment.Center) { AppIcon(AppIconName.Back, p.text) }
             Spacer(Modifier.width(6.dp))
-            Text(group.title, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+            Text(group.title, color = p.text, fontSize = TextSizes.headline, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
         }
         if (group == Group.Data || group == Group.About) StatusCard(vm)
 
         if (group == Group.Look) Section("ΕΜΦΑΝΙΣΗ") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Θέμα", color = p.text, fontSize = 15.sp)
+                Text("Θέμα", color = p.text, fontSize = TextSizes.body)
                 ThemeMode.entries.filter { it != ThemeMode.MaterialYou || materialYouAvailable }.chunked(2).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { m ->
@@ -205,7 +206,7 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                     }
                 }
                 if (s.theme in listOf(ThemeMode.System, ThemeMode.Dark, ThemeMode.Light, ThemeMode.Oled)) {
-                    Text("Χρώμα της συγχορδίας που παίζει", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Χρώμα της συγχορδίας που παίζει", color = p.text, fontSize = TextSizes.body, modifier = Modifier.padding(top = 6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ACCENTS.forEachIndexed { i, a ->
                             val c = if (p.dark) a.dark else a.light
@@ -217,13 +218,13 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                         }
                     }
                 }
-                Text("Εικονίδια", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+                Text("Εικονίδια", color = p.text, fontSize = TextSizes.body, modifier = Modifier.padding(top = 6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IconStyle.entries.forEach { st ->
                         Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            Modifier.weight(1f).clip(RoundedCornerShape(Corners.m))
                                 .background(if (s.iconStyle == st) p.accentSoft else p.bg)
-                                .border(1.dp, if (s.iconStyle == st) p.accent else p.line, RoundedCornerShape(12.dp))
+                                .border(1.dp, if (s.iconStyle == st) p.accent else p.line, RoundedCornerShape(Corners.m))
                                 .clickable { vm.updateSettings { it.copy(iconStyle = st) } }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -234,12 +235,12 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                                     AppIcon(AppIconName.Library, p.muted, 18.dp)
                                 }
                             }
-                            Text(st.label, color = p.text, fontSize = 12.sp)
+                            Text(st.label, color = p.text, fontSize = TextSizes.caption)
                         }
                     }
                 }
-                Text("Στυλ εργαλείων", color = p.text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-                Text("Κουρδιστήρι, συγχορδίες, μετρονόμος. Ίδιο με το «✦» στο Κούρδισμα.", color = p.muted, fontSize = 12.sp)
+                Text("Στυλ εργαλείων", color = p.text, fontSize = TextSizes.body, modifier = Modifier.padding(top = 6.dp))
+                Text("Κουρδιστήρι, συγχορδίες, μετρονόμος. Ίδιο με το «✦» στο Κούρδισμα.", color = p.muted, fontSize = TextSizes.caption)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TunerLook.entries.forEach { l -> LookTile(l, ToolPrefs.look == l, Modifier.weight(1f)) { ToolPrefs.changeLook(l) } }
                 }
@@ -275,15 +276,15 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                 Segmented(AnalysisMethod.entries.map { it.label to it }, s.analysisMethod) { v -> vm.updateSettings { it.copy(analysisMethod = v) } }
             }
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Νέα (AI): μέσα στο κινητό, το μοντέλο BTC του ChordMini για τις συγχορδίες και το Beat This! για τον ρυθμό και τα μέτρα (και 3/4, 7/8). Διορθώνει μόνο του τραγούδια που είναι λίγο ξεκούρδιστα. Θέλει λίγα δευτερόλεπτα παραπάνω.", color = p.muted, fontSize = 12.sp)
-                Text("Κλασική: χωρίς AI, με ανίχνευση κουρδίσματος και χωρισμό ντραμς.", color = p.muted, fontSize = 12.sp)
-                Text("Τα τραγούδια που έχεις ήδη μένουν όπως είναι, μέχρι να κάνεις «Ανάλυση ξανά».", color = p.muted, fontSize = 12.sp)
+                Text("Νέα (AI): μέσα στο κινητό, το μοντέλο BTC του ChordMini για τις συγχορδίες και το Beat This! για τον ρυθμό και τα μέτρα (και 3/4, 7/8). Διορθώνει μόνο του τραγούδια που είναι λίγο ξεκούρδιστα. Θέλει λίγα δευτερόλεπτα παραπάνω.", color = p.muted, fontSize = TextSizes.caption)
+                Text("Κλασική: χωρίς AI, με ανίχνευση κουρδίσματος και χωρισμό ντραμς.", color = p.muted, fontSize = TextSizes.caption)
+                Text("Τα τραγούδια που έχεις ήδη μένουν όπως είναι, μέχρι να κάνεις «Ανάλυση ξανά».", color = p.muted, fontSize = TextSizes.caption)
             }
         }
 
         if (group == Group.Instrument) Section("ΟΡΓΑΝΟ") {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Τα διαγράμματα αλλάζουν παντού: ταινία, μεγάλα διαγράμματα, PDF.", color = p.muted, fontSize = 12.sp)
+                Text("Τα διαγράμματα αλλάζουν παντού: ταινία, μεγάλα διαγράμματα, PDF.", color = p.muted, fontSize = TextSizes.caption)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Instrument.entries.forEach { ins ->
                         Chip(ins.short, s.instrument == ins, small = true) { vm.updateSettings { it.copy(instrument = ins) } }
@@ -333,8 +334,8 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                 onClick = { if (vm.update != null) vm.updateDialog = true else vm.checkForUpdates(manual = true) },
             ) {
                 Text(
-                    if (vm.update != null) "Ενημέρωση" else "Έλεγξε τώρα", color = p.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (vm.update != null) Color(0xFFD97706) else p.accent)
+                    if (vm.update != null) "Ενημέρωση" else "Έλεγξε τώρα", color = p.onAccent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(Corners.m)).background(if (vm.update != null) p.warn else p.accent)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
@@ -343,30 +344,30 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
         if (group == Group.Data) Section("ΑΝΤΙΓΡΑΦΟ ΑΣΦΑΛΕΙΑΣ") {
             Item("Δημιουργία αντιγράφου", "Τραγούδια, λίστες, αγαπημένα, διορθώσεις, ρυθμίσεις. Ποτέ ήχος.", onClick = {
                 save.launch(vm.backupFileName())
-            }) { Text("›", color = p.muted, fontSize = 22.sp) }
+            }) { Text("›", color = p.muted, fontSize = TextSizes.headline) }
             Item("Επαναφορά από αρχείο", "Από Λήψεις, Google Drive, Viber…", onClick = {
                 open.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
-            }) { Text("›", color = p.muted, fontSize = 22.sp) }
+            }) { Text("›", color = p.muted, fontSize = TextSizes.headline) }
             Item("Υπενθύμιση κάθε μήνα", "Ειδοποίηση να κάνεις νέο αντίγραφο") {
                 Toggle(s.backupReminder) { vm.updateSettings { it.copy(backupReminder = !it.backupReminder) } }
             }
             Item("Τελευταίο αντίγραφο", last = true) {
                 Text(
                     if (vm.lastBackup > 0) SimpleDateFormat("d MMM yyyy", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ",
-                    color = p.muted, fontSize = 14.sp
+                    color = p.muted, fontSize = TextSizes.body
                 )
             }
         }
 
         if (group == Group.About) Section("ΣΧΕΤΙΚΑ") {
             Item("Δημιουργός", AUTHOR) {}
-            Item("Έκδοση") { Text(vm.versionName, color = p.muted, fontSize = 14.sp) }
+            Item("Έκδοση") { Text(vm.versionName, color = p.muted, fontSize = TextSizes.body) }
             Item("Κώδικας στο GitHub", "Δωρεάν και ανοιχτού κώδικα (GPL-3.0)", onClick = {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/bmpapad81/akordio")))
-            }) { Text("›", color = p.muted, fontSize = 22.sp) }
+            }) { Text("›", color = p.muted, fontSize = TextSizes.headline) }
             Item("Επικοινωνία", "bmpapad81@gmail.com", last = true, onClick = {
                 context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:bmpapad81@gmail.com")))
-            }) { Text("›", color = p.muted, fontSize = 22.sp) }
+            }) { Text("›", color = p.muted, fontSize = TextSizes.headline) }
         }
         Spacer(Modifier.height(90.dp))
     }
@@ -381,7 +382,7 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "Το αντίγραφο έχει ${b.songs.size} τραγούδια, ${b.library.lists.size} λίστες και ${b.editCount} διορθώσεις.",
-                        color = p.text, fontSize = 14.sp
+                        color = p.text, fontSize = TextSizes.body
                     )
                     RadioRow("Πρόσθεσε σε όσα έχω", !replace) { replace = false }
                     RadioRow("Αντικατάστησε τα πάντα (και τις ρυθμίσεις)", replace) { replace = true }
@@ -414,8 +415,8 @@ private fun ThemeTile(mode: ThemeMode, on: Boolean, modifier: Modifier, onClick:
         ThemeMode.Neon -> Triple(androidx.compose.ui.graphics.Color(0xFF050506), androidx.compose.ui.graphics.Color(0xFFFF2E88), androidx.compose.ui.graphics.Color(0xFF22D3EE))
     }
     Row(
-        modifier.clip(RoundedCornerShape(12.dp)).background(if (on) p.accentSoft else p.bg)
-            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(12.dp))
+        modifier.clip(RoundedCornerShape(Corners.m)).background(if (on) p.accentSoft else p.bg)
+            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.m))
             .clickable(onClick = onClick).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -426,7 +427,7 @@ private fun ThemeTile(mode: ThemeMode, on: Boolean, modifier: Modifier, onClick:
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(mode.label, color = p.text, fontSize = 13.sp, maxLines = 2)
+        Text(mode.label, color = p.text, fontSize = TextSizes.small, maxLines = 2)
     }
 }
 
@@ -436,7 +437,7 @@ private fun RadioRow(text: String, on: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(if (on) 5.dp else 2.dp, if (on) p.accent else p.muted, RoundedCornerShape(9.dp)))
         Spacer(Modifier.width(10.dp))
-        Text(text, color = p.text, fontSize = 14.sp)
+        Text(text, color = p.text, fontSize = TextSizes.body)
     }
 }
 
@@ -444,10 +445,10 @@ private fun RadioRow(text: String, on: Boolean, onClick: () -> Unit) {
 private fun Section(title: String, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 4.dp))
+        Text(title, color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(start = 4.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)
-                .border(1.dp, p.line, RoundedCornerShape(18.dp)),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(p.panel)
+                .border(1.dp, p.line, RoundedCornerShape(Corners.l)),
         ) { content() }
     }
 }
@@ -467,8 +468,8 @@ private fun Item(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(label, color = p.text, fontSize = 15.sp)
-                sub?.let { Text(it, color = p.muted, fontSize = 12.sp) }
+                Text(label, color = p.text, fontSize = TextSizes.body)
+                sub?.let { Text(it, color = p.muted, fontSize = TextSizes.caption) }
             }
             trailing()
         }
@@ -479,30 +480,21 @@ private fun Item(
 @Composable
 private fun <T> Segmented(options: List<Pair<String, T>>, value: T, onPick: (T) -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.clip(RoundedCornerShape(9.dp)).background(p.bg).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(Corners.s)).background(p.bg).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (label, v) ->
             val on = v == value
             Box(
-                Modifier.clip(RoundedCornerShape(7.dp)).background(if (on) p.accent else p.bg)
+                Modifier.clip(RoundedCornerShape(Corners.s)).background(if (on) p.accent else p.bg)
                     .clickable { onPick(v) }.padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-                Text(label, color = if (on) p.onAccent else p.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(label, color = if (on) p.onAccent else p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Medium)
             }
         }
     }
 }
 
 @Composable
-private fun Toggle(on: Boolean, onChange: () -> Unit) {
-    val p = LocalPalette.current
-    Switch(
-        checked = on, onCheckedChange = { onChange() },
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
-            uncheckedThumbColor = p.muted, uncheckedTrackColor = p.panel2, uncheckedBorderColor = p.line,
-        ),
-    )
-}
+private fun Toggle(on: Boolean, onChange: () -> Unit) = AppSwitch(on) { onChange() }
 
 /** The card at the top: version, songs, lists and the last backup, with a ring that is green when all is up to date. */
 @Composable
@@ -516,22 +508,22 @@ private fun StatusCard(vm: MainViewModel) {
     )
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(p.panel)
-            .border(1.dp, p.line, RoundedCornerShape(20.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.xl)).background(p.panel)
+            .border(1.dp, p.line, RoundedCornerShape(Corners.xl)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusRing(ok, phase, Modifier.size(70.dp))
         Spacer(Modifier.width(14.dp))
         Column {
-            Text("Akordio ${vm.versionName}", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            Text("Akordio ${vm.versionName}", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Black)
             Text(
                 if (ok) "Ενημερωμένη" else "Υπάρχει η έκδοση ${vm.update?.version}",
-                color = if (ok) Color(0xFF16A34A) else Color(0xFFD97706), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                color = if (ok) p.good else p.warn, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold,
             )
-            Text("${vm.allSongs.size} τραγούδια · ${vm.library.lists.size} λίστες", color = p.muted, fontSize = 13.sp)
+            Text("${vm.allSongs.size} τραγούδια · ${vm.library.lists.size} λίστες", color = p.muted, fontSize = TextSizes.small)
             Text(
                 "Αντίγραφο: " + if (vm.lastBackup > 0) SimpleDateFormat("d MMM", Locale("el")).format(Date(vm.lastBackup)) else "ποτέ",
-                color = p.muted, fontSize = 13.sp,
+                color = p.muted, fontSize = TextSizes.small,
             )
         }
     }
@@ -542,8 +534,8 @@ private fun StatusCard(vm: MainViewModel) {
 private fun LookTile(look: TunerLook, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(if (on) p.accentSoft else Color.Transparent)
-            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else p.line, RoundedCornerShape(14.dp))
+        modifier.clip(RoundedCornerShape(Corners.m)).background(if (on) p.accentSoft else Color.Transparent)
+            .border(if (on) 1.5.dp else 1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.m))
             .clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -556,6 +548,6 @@ private fun LookTile(look: TunerLook, on: Boolean, modifier: Modifier, onClick: 
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(look.label, color = if (on) p.text else p.muted, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+        Text(look.label, color = if (on) p.text else p.muted, fontSize = TextSizes.caption, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
     }
 }

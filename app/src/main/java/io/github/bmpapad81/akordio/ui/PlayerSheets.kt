@@ -71,7 +71,7 @@ fun Chip(text: String, on: Boolean, small: Boolean = false, modifier: Modifier =
 @Composable
 private fun SectionLabel(text: String) {
     val p = LocalPalette.current
-    Text(text, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+    Text(text, color = p.accent, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
 }
 
 /**
@@ -132,13 +132,13 @@ fun EditChordSheet(song: SavedSong, beat: Int, shift: Int, onDismiss: () -> Unit
             val bar = (beat + (4 - song.downbeat % 4) % 4) / 4 + 1
             val beatInBar = (beat + (4 - song.downbeat % 4) % 4) % 4 + 1
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("Διόρθωση συγχορδίας", color = p.text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("μπάρα $bar · χτύπος $beatInBar", color = p.muted, fontSize = 12.sp)
+                Text("Διόρθωση συγχορδίας", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("μπάρα $bar · χτύπος $beatInBar", color = p.muted, fontSize = TextSizes.caption)
             }
             val original = song.original?.getOrNull(beat)?.let { Music.transpose(it, shift) }
             Text(
                 "Η ανάλυση βρήκε ${(original ?: shown).let { if (it == "N") "–" else it }}" + if (suggestions.isNotEmpty()) ". Πιθανές:" else "",
-                color = p.muted, fontSize = 13.sp
+                color = p.muted, fontSize = TextSizes.small
             )
             if (suggestions.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,7 +165,7 @@ fun EditChordSheet(song: SavedSong, beat: Int, shift: Int, onDismiss: () -> Unit
             Radio("Όλα τα ${if (shown == "N") "–" else shown} του τραγουδιού → ${if (none) "–" else picked} ($segments φορές)", everywhere) { everywhere = true; move = 0 }
             if (!everywhere) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Η αλλαγή γίνεται", color = p.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("Η αλλαγή γίνεται", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
                     Chip("◀ 1 χτύπο", false, small = true) { move = (move - 1).coerceAtLeast(-4) }
                     Text(
                         when {
@@ -173,7 +173,7 @@ fun EditChordSheet(song: SavedSong, beat: Int, shift: Int, onDismiss: () -> Unit
                             move < 0 -> "${-move} νωρίτερα"
                             else -> "$move αργότερα"
                         },
-                        color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp)
+                        color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp)
                     )
                     Chip("1 χτύπο ▶", false, small = true) { move = (move + 1).coerceAtMost(end - start - 1) }
                 }
@@ -205,12 +205,12 @@ fun EditChordSheet(song: SavedSong, beat: Int, shift: Int, onDismiss: () -> Unit
 @Composable
 private fun Radio(text: String, on: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.s)).clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(18.dp).clip(RoundedCornerShape(9.dp)).border(if (on) 5.dp else 2.dp, if (on) p.accent else p.muted, RoundedCornerShape(9.dp))
         )
         Spacer(Modifier.width(10.dp))
-        Text(text, color = p.text, fontSize = 14.sp)
+        Text(text, color = p.text, fontSize = TextSizes.body)
     }
 }
 
@@ -254,14 +254,14 @@ fun KeyDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Chip("−", false) { t = (t - 1).coerceAtLeast(-11) }
                     Column(Modifier.width(150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (t > 0) "+$t" else "$t", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Text(if (t > 0) "+$t" else "$t", color = p.text, fontSize = TextSizes.headline, fontWeight = FontWeight.Black)
                         Text(
                             when {
                                 t < 0 -> "ημιτόνια · πιο χαμηλά"
                                 t > 0 -> "ημιτόνια · πιο ψηλά"
                                 else -> "ο αρχικός τόνος"
                             },
-                            color = p.muted, fontSize = 12.sp
+                            color = p.muted, fontSize = TextSizes.caption
                         )
                     }
                     Chip("+", false) { t = (t + 1).coerceAtMost(11) }
@@ -271,29 +271,29 @@ fun KeyDialog(
                     ways.forEach { w ->
                         val on = w.capo == c
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
                                 .background(if (on) p.accentSoft else p.bg)
-                                .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(12.dp))
+                                .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.m))
                                 .clickable { c = w.capo }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(w.shapes.take(4).joinToString("  "), color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(w.shapes.take(4).joinToString("  "), color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(if (w.capo == 0) "χωρίς capo" else "capo ${w.capo}ο", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(if (w.capo == 0) "χωρίς capo" else "capo ${w.capo}ο", color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
                                 Text(
                                     when (w.barres) {
                                         0 -> "★★★ χωρίς μπαρέ"
                                         1 -> "★★ 1 μπαρέ"
                                         else -> "★ ${w.barres} μπαρέ"
                                     },
-                                    color = EDITED, fontSize = 12.sp
+                                    color = EDITED, fontSize = TextSizes.caption
                                 )
                             }
                         }
                     }
                 }
-                Text("Αλλάζουν μόνο οι συγχορδίες. Ο ήχος του βίντεο μένει όπως είναι.", color = p.muted, fontSize = 12.sp)
+                Text("Αλλάζουν μόνο οι συγχορδίες. Ο ήχος του βίντεο μένει όπως είναι.", color = p.muted, fontSize = TextSizes.caption)
             }
         },
         confirmButton = { TextButton(onClick = { onApply(t, if (instrument == Instrument.Piano) 0 else c) }) { Text("Εφαρμογή", color = p.accent) } },
@@ -305,11 +305,11 @@ fun KeyDialog(
 private fun KeyBox(label: String, value: String, on: Boolean, modifier: Modifier) {
     val p = LocalPalette.current
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(p.bg).border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(12.dp))
+        modifier.clip(RoundedCornerShape(Corners.m)).background(p.bg).border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.m))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Text(label, color = p.muted, fontSize = 12.sp)
-        Text(value, color = if (on) p.accent else p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = p.muted, fontSize = TextSizes.caption)
+        Text(value, color = if (on) p.accent else p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -324,7 +324,7 @@ fun QuickSettingsSheet(settings: Settings, onChange: ((Settings) -> Settings) ->
         containerColor = p.panel,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Γρήγορες ρυθμίσεις", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Γρήγορες ρυθμίσεις", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold)
             SectionLabel("ΘΕΜΑ")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ThemeMode.entries.filter { it != ThemeMode.MaterialYou || materialYouAvailable }.forEach { m ->
@@ -335,13 +335,10 @@ fun QuickSettingsSheet(settings: Settings, onChange: ((Settings) -> Settings) ->
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Οθόνη ανοιχτή στο τραγούδι", color = p.text, fontSize = 15.sp)
-                    Text("Αλλιώς σβήνει όπως ορίζει το κινητό", color = p.muted, fontSize = 12.sp)
+                    Text("Οθόνη ανοιχτή στο τραγούδι", color = p.text, fontSize = TextSizes.body)
+                    Text("Αλλιώς σβήνει όπως ορίζει το κινητό", color = p.muted, fontSize = TextSizes.caption)
                 }
-                Switch(
-                    checked = settings.keepScreenOn, onCheckedChange = { v -> onChange { it.copy(keepScreenOn = v) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, uncheckedTrackColor = p.panel2),
-                )
+                AppSwitch(settings.keepScreenOn) { v -> onChange { it.copy(keepScreenOn = v) } }
             }
             SectionLabel("ΜΕΓΕΘΟΣ ΔΙΑΓΡΑΜΜΑΤΩΝ")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -359,11 +356,11 @@ fun QuickSettingsSheet(settings: Settings, onChange: ((Settings) -> Settings) ->
                 }
             }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onAll).padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(Corners.m)).clickable(onClick = onAll).padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Όλες οι ρυθμίσεις", color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                Text("›", color = p.accent, fontSize = 22.sp)
+                Text("Όλες οι ρυθμίσεις", color = p.accent, fontSize = TextSizes.body, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text("›", color = p.accent, fontSize = TextSizes.headline)
             }
             Spacer(Modifier.height(8.dp))
         }

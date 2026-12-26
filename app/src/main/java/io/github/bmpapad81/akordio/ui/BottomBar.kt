@@ -45,10 +45,10 @@ fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        if (on && style == IconStyle.Filled) Modifier.clip(RoundedCornerShape(14.dp)).background(p.accent.copy(alpha = 0.16f)).padding(horizontal = 16.dp, vertical = 3.dp)
+                        if (on && style == IconStyle.Filled) Modifier.clip(RoundedCornerShape(Corners.m)).background(p.accent.copy(alpha = 0.16f)).padding(horizontal = 16.dp, vertical = 3.dp)
                         else Modifier.padding(vertical = 3.dp)
-                    ) { AppIcon(v.first, tint, 22.dp, active = on) }
-                    Text(v.second, color = tint, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    ) { AppIcon(v.first, tint, 22.dp, active = on, description = null) }
+                    Text(v.second, color = tint, fontSize = TextSizes.caption, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,22 +42,22 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(p.panel).clickable { vm.back() },
+                Modifier.minimumInteractiveComponentSize().size(44.dp).clip(CircleShape).background(p.panel).clickable { vm.back() },
                 contentAlignment = Alignment.Center,
             ) { AppIcon(AppIconName.Back, p.text, 22.dp) }
             Spacer(Modifier.width(12.dp))
-            Text("Ανάλυση τραγουδιού", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Ανάλυση τραγουδιού", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold)
         }
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(p.panel2)
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m)).background(p.panel2)
         ) {
             if (item.thumbnail != null) {
                 AsyncImage(item.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
         Column {
-            Text(st.title.ifEmpty { item.title.ifEmpty { "Βρίσκω το τραγούδι…" } }, color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Text(st.artist.ifEmpty { item.artist } + "  ·  πρώτη φορά που ανοίγει", color = p.muted, fontSize = 14.sp)
+            Text(st.title.ifEmpty { item.title.ifEmpty { "Βρίσκω το τραγούδι…" } }, color = p.text, fontSize = TextSizes.headline, fontWeight = FontWeight.Black)
+            Text(st.artist.ifEmpty { item.artist } + "  ·  πρώτη φορά που ανοίγει", color = p.muted, fontSize = TextSizes.body)
         }
         Step("Ανάγνωση ήχου από το YouTube", 0, st.step, st.fraction, "Μόνο στη μνήμη, δεν αποθηκεύεται")
         Step("Εύρεση ρυθμού", 1, st.step, st.fraction, st.bpm?.let { "%.0f BPM".format(it) })
@@ -64,17 +65,17 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
         Step("Τονικότητα", 3, st.step, st.fraction, null)
         st.error?.let {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel).padding(14.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Κάτι πήγε στραβά: $it", color = p.text, fontSize = 14.sp)
+                Text("Κάτι πήγε στραβά: $it", color = p.text, fontSize = TextSizes.body)
                 Text(
                     "Αν το YouTube άλλαξε κάτι, μπορεί να χρειάζεται νέα έκδοση της εφαρμογής.",
-                    color = p.muted, fontSize = 13.sp
+                    color = p.muted, fontSize = TextSizes.small
                 )
                 Text(
                     "Δοκίμασε ξανά", color = p.onAccent, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(p.accent)
+                    modifier = Modifier.clip(RoundedCornerShape(Corners.m)).background(p.accent)
                         .clickable { vm.open(item) }.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
@@ -83,16 +84,16 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
         if (st.error == null) {
             Text(
                 "Μπορείς να γυρίσεις πίσω: η ανάλυση συνεχίζει και το τραγούδι σε περιμένει στα Τραγούδια.",
-                color = p.muted, fontSize = 13.sp,
+                color = p.muted, fontSize = TextSizes.small,
             )
             Text(
-                "Ακύρωση", color = if (p.dark) androidx.compose.ui.graphics.Color(0xFFF87171) else androidx.compose.ui.graphics.Color(0xFFB42318),
-                fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(10.dp))
+                "Ακύρωση", color = p.danger,
+                fontSize = TextSizes.body, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(Corners.m))
                     .clickable { vm.cancelAnalysis() }.padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
-        Text("Κάθε τραγούδι αναλύεται μία φορά. Την επόμενη φορά ανοίγει αμέσως.", color = p.dim, fontSize = 12.sp)
+        Text("Κάθε τραγούδι αναλύεται μία φορά. Την επόμενη φορά ανοίγει αμέσως.", color = p.dim, fontSize = TextSizes.caption)
     }
 }
 
@@ -102,9 +103,9 @@ private fun Step(title: String, index: Int, current: Int, fraction: Float, hint:
     val done = current > index
     val active = current == index
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
             .background(if (active) p.panel2 else p.panel)
-            .border(1.dp, if (active) p.accent else p.line, RoundedCornerShape(12.dp))
+            .border(1.dp, if (active) p.accent else p.line, RoundedCornerShape(Corners.m))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -120,7 +121,7 @@ private fun Step(title: String, index: Int, current: Int, fraction: Float, hint:
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (current >= index) p.text else p.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = if (current >= index) p.text else p.muted, fontSize = TextSizes.body, fontWeight = FontWeight.Medium)
             if (active) {
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
@@ -129,9 +130,9 @@ private fun Step(title: String, index: Int, current: Int, fraction: Float, hint:
                     color = p.accent, trackColor = p.line
                 )
             } else if (done && hint != null) {
-                Text(hint, color = p.muted, fontSize = 13.sp)
+                Text(hint, color = p.muted, fontSize = TextSizes.small)
             } else if (!done && hint != null && index == 0) {
-                Text(hint, color = p.muted, fontSize = 13.sp)
+                Text(hint, color = p.muted, fontSize = TextSizes.small)
             }
         }
     }

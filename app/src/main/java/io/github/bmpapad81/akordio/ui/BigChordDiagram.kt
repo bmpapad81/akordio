@@ -84,11 +84,11 @@ fun BigChordDiagram(
 @Composable
 private fun Arrow(text: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).alpha(if (enabled) 1f else 0f)
+        Modifier.size(40.dp).clip(RoundedCornerShape(Corners.xl)).alpha(if (enabled) 1f else 0f)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = color, fontSize = 28.sp)
+        Text(text, color = color, fontSize = TextSizes.display)
     }
 }
 

@@ -120,33 +120,33 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
     ) {
         // top bar
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { vm.closePreview() }.padding(8.dp)) { AppIcon(AppIconName.Back, p.text) }
+            Box(Modifier.clip(RoundedCornerShape(Corners.xl)).clickable { vm.closePreview() }.padding(8.dp)) { AppIcon(AppIconName.Back, p.text) }
             Column(Modifier.weight(1f)) {
-                Text("Προεπισκόπηση", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Προεπισκόπηση", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold)
                 val t = pv.transpose
                 Text(
                     pv.song.title + (if (t != 0) " · τόνος ${if (t > 0) "+" else ""}$t" else "") + (if (pv.capo > 0) " · capo ${pv.capo}" else ""),
-                    color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = p.muted, fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         // what to show
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Δείξε", color = p.muted, fontSize = 12.sp, modifier = Modifier.width(40.dp))
+            Text("Δείξε", color = p.muted, fontSize = TextSizes.caption, modifier = Modifier.width(40.dp))
             val o = pv.options
             val hasLyrics = pv.lyrics != null
-            Toggle("Στίχοι", o.lyrics && hasLyrics, enabled = hasLyrics) {
+            PdfOption("Στίχοι", o.lyrics && hasLyrics, enabled = hasLyrics) {
                 // keep at least one of lyrics / bars
                 vm.setPreviewOptions { it.copy(lyrics = !it.lyrics, bars = if (it.lyrics) true else it.bars) }
             }
-            Toggle("Διαγράμματα", o.diagrams) { vm.setPreviewOptions { it.copy(diagrams = !it.diagrams) } }
-            Toggle("Μπάρες", o.bars || !(o.lyrics && hasLyrics)) {
+            PdfOption("Διαγράμματα", o.diagrams) { vm.setPreviewOptions { it.copy(diagrams = !it.diagrams) } }
+            PdfOption("Μπάρες", o.bars || !(o.lyrics && hasLyrics)) {
                 vm.setPreviewOptions { if (it.lyrics && hasLyrics) it.copy(bars = !it.bars) else it.copy(bars = true) }
             }
         }
         // the pages
         Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel2),
+            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel2),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -157,7 +157,7 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
                     HorizontalPager(pager, Modifier.fillMaxSize()) { i -> ZoomPage(pages[i]) }
                     Text(
                         "Σελίδα ${pager.currentPage + 1} / ${pages.size} · τσίμπημα ή διπλό πάτημα για ζουμ",
-                        color = p.muted, fontSize = 11.sp,
+                        color = p.muted, fontSize = TextSizes.caption,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
                     )
                     if (busy) CircularProgressIndicator(color = p.accent, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(20.dp), strokeWidth = 2.dp)
@@ -168,11 +168,11 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 pv.lyrics?.let { "Στίχοι: ${it.source}" } ?: "Χωρίς στίχους",
-                color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = p.muted, fontSize = TextSizes.caption, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 if (pv.lyrics != null) "Άλλαξε στίχους" else "Πρόσθεσε στίχους",
-                color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.Medium,
                 modifier = Modifier.clickable { pasteOpen = true }.padding(6.dp),
             )
         }
@@ -190,14 +190,14 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
 }
 
 @Composable
-private fun Toggle(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun PdfOption(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
         Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(Corners.l))
             .background(if (on) p.accent else p.panel)
-            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp))
+            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.l))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -205,7 +205,7 @@ private fun Toggle(label: String, on: Boolean, enabled: Boolean = true, onClick:
         Text(
             (if (on) "✓ " else "") + label,
             color = when { on -> p.onAccent; enabled -> p.text; else -> p.dim },
-            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            fontSize = TextSizes.small, fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -217,17 +217,17 @@ private fun Action(glyph: String, label: String, primary: Boolean, enabled: Bool
     Column(
         modifier
             .height(56.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Corners.m))
             .background(if (primary) p.accent else p.panel)
-            .border(1.dp, if (primary) p.accent else p.line, RoundedCornerShape(14.dp))
+            .border(1.dp, if (primary) p.accent else p.line, RoundedCornerShape(Corners.m))
             .clickable(enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         if (glyph.isEmpty()) Icon(Icons.Filled.Share, null, tint = fg, modifier = Modifier.size(18.dp))
-        else Text(glyph, color = fg, fontSize = 18.sp)
+        else Text(glyph, color = fg, fontSize = TextSizes.title)
         Spacer(Modifier.height(2.dp))
-        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = fg, fontSize = TextSizes.caption, fontWeight = FontWeight.Medium)
     }
 }
 

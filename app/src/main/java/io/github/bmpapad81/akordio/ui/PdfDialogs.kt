@@ -75,7 +75,7 @@ internal fun PasteDialog(onDismiss: () -> Unit, onDone: (String) -> Unit) {
                 Text(
                     "Μία γραμμή στίχων ανά γραμμή. Κενή γραμμή = αλλαγή στροφής. " +
                         "Αν οι στίχοι έχουν χρόνους [01:23.45], οι συγχορδίες μπαίνουν ακριβώς.",
-                    color = p.muted, fontSize = 13.sp,
+                    color = p.muted, fontSize = TextSizes.small,
                 )
                 TextButton(onClick = { clipboard.getText()?.text?.let { text = it } }) {
                     Text("Επικόλληση από το πρόχειρο", color = p.accent)

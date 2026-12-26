@@ -1,5 +1,6 @@
 package io.github.bmpapad81.akordio.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.view.WindowManager
 import androidx.compose.material3.AlertDialog
 import io.github.bmpapad81.akordio.data.AnalysisMethod
@@ -197,23 +198,23 @@ fun PlayerScreen(
     ) {
         // top bar: back, title, favourite, quick settings, menu
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onBack).padding(6.dp)) { AppIcon(AppIconName.Back, p.text) }
+            Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable(onClick = onBack).padding(6.dp), contentAlignment = Alignment.Center) { AppIcon(AppIconName.Back, p.text) }
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${song.artist} · ${Music.keyNameGreek(key)}" + if (capo > 0) " · capo $capo" else "",
-                    color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = onToggleFavorite).padding(7.dp)) {
+            Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable(onClick = onToggleFavorite).padding(7.dp), contentAlignment = Alignment.Center) {
                 AppIcon(AppIconName.Heart, if (isFavorite) p.accent else p.muted, 21.dp, filled = isFavorite)
             }
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { quickOpen = true }.padding(7.dp)) {
+            Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable { quickOpen = true }.padding(7.dp), contentAlignment = Alignment.Center) {
                 AppIcon(AppIconName.Settings, p.muted, 20.dp)
             }
             Box {
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).clickable { menuOpen = true }.padding(7.dp)) {
+                Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable { menuOpen = true }.padding(7.dp), contentAlignment = Alignment.Center) {
                     AppIcon(AppIconName.More, p.muted, 20.dp)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -250,9 +251,9 @@ fun PlayerScreen(
         if (mic) {
             Text(
                 "🎙 Καταγραφή από το μικρόφωνο · ${formatTime(song.durationSec.toFloat())} · πάτα ένα μέτρο για διόρθωση",
-                color = p.muted, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.panel)
-                    .border(1.dp, p.line, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                color = p.muted, fontSize = TextSizes.caption,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel)
+                    .border(1.dp, p.line, RoundedCornerShape(Corners.m)).padding(horizontal = 12.dp, vertical = 10.dp),
             )
         } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         AndroidView(
@@ -286,7 +287,7 @@ fun PlayerScreen(
                 lifecycle.removeObserver(view)
                 view.release()
             },
-            modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+            modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m))
         )
         if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
@@ -294,7 +295,7 @@ fun PlayerScreen(
         // view switch + position
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.clip(RoundedCornerShape(10.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(3.dp),
+                Modifier.clip(RoundedCornerShape(Corners.m)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(Corners.m)).padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Segment("Πλέγμα", !stripView) { stripView = false }
@@ -303,7 +304,7 @@ fun PlayerScreen(
             Spacer(Modifier.weight(1f))
             val bar = if (cur >= 0) (cur + pad) / bb + 1 else 1
             val meterLabel = when (bb) { 4 -> ""; 2, 3 -> " · $bb/4"; else -> " · $bb/8" }
-            Text("ΜΠΑΡΑ $bar/$rows$meterLabel" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("ΜΠΑΡΑ $bar/$rows$meterLabel" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold)
         }
 
         // big chord diagrams, as in Chordify: the chord playing now on the left, then the next ones.
@@ -388,7 +389,7 @@ fun PlayerScreen(
                 LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(rows) { r ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${r + 1}", color = p.dim, fontSize = 11.sp, modifier = Modifier.width(22.dp))
+                            Text("${r + 1}", color = p.dim, fontSize = TextSizes.caption, modifier = Modifier.width(22.dp))
                             for (c in 0 until bb) {
                                 val i = r * bb + c - pad
                                 Box(Modifier.weight(1f)) {
@@ -404,11 +405,11 @@ fun PlayerScreen(
         }
         undo?.let { previous ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.panel2).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel2).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Η συγχορδία άλλαξε", color = p.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text("Αναίρεση", color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                Text("Η συγχορδία άλλαξε", color = p.text, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
+                Text("Αναίρεση", color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable { onSaveChords(previous); undo = null }.padding(4.dp))
             }
         }
@@ -418,22 +419,22 @@ fun PlayerScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Tool("Τόνος", Modifier.weight(1.4f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("−", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    Text("−", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { transpose = (transpose - 1).coerceAtLeast(-11) }.padding(horizontal = 8.dp))
-                    Text(if (transpose > 0) "+$transpose" else "$transpose", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    Text(if (transpose > 0) "+$transpose" else "$transpose", color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { keyDialog = true }.padding(horizontal = 2.dp))
-                    Text("+", color = p.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    Text("+", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable { transpose = (transpose + 1).coerceAtMost(11) }.padding(horizontal = 8.dp))
                 }
             }
             Tool("Capo", Modifier.weight(1f).clickable { keyDialog = true }) {
-                Text(if (capo > 0) "${capo}ο" else "Όχι", color = if (capo > 0) p.accent else p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(if (capo > 0) "${capo}ο" else "Όχι", color = if (capo > 0) p.accent else p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
             }
             Tool("Ταχύτητα", Modifier.weight(1f).clickable {
                 rateIdx = (rateIdx + 1) % RATES.size
                 player?.setPlaybackRate(RATES[rateIdx].second)
             }) {
-                Text("${RATES[rateIdx].first}×", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("${RATES[rateIdx].first}×", color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
             }
             Tool("Επανάληψη", Modifier.weight(1.1f).clickable {
                 when {
@@ -448,7 +449,7 @@ fun PlayerScreen(
                         loopB == null -> "A → ?"
                         else -> "${formatTime(loopA!!)}–${formatTime(loopB!!)}"
                     },
-                    color = if (loopA != null) p.accent else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                    color = if (loopA != null) p.accent else p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -475,9 +476,9 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             Row {
-                Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = 12.sp)
+                Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = TextSizes.caption)
                 Spacer(Modifier.weight(1f))
-                Text(formatTime(total), color = p.muted, fontSize = 12.sp)
+                Text(formatTime(total), color = p.muted, fontSize = TextSizes.caption)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -548,10 +549,10 @@ private fun Segment(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text,
         color = if (selected) p.text else p.muted,
-        fontSize = 14.sp,
+        fontSize = TextSizes.body,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(Corners.s))
             .background(if (selected) p.panel2 else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -609,7 +610,7 @@ private fun BeatCell(
 @Composable
 private fun StripCell(label: String, size: Dp, playing: Boolean, next: Boolean, edited: Boolean, onLongPress: () -> Unit) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(Corners.s)
     val markNext = next && p.next != p.text && !playing
     Box(
         Modifier
@@ -660,13 +661,13 @@ private fun Tool(title: String, modifier: Modifier, content: @Composable () -> U
     Column(
         modifier
             .height(52.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(Corners.m))
             .background(p.panel)
-            .border(1.dp, p.line, RoundedCornerShape(12.dp)),
+            .border(1.dp, p.line, RoundedCornerShape(Corners.m)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(title, color = p.muted, fontSize = 11.sp)
+        Text(title, color = p.muted, fontSize = TextSizes.caption)
         content()
     }
 }
@@ -689,13 +690,13 @@ private fun AddToListDialog(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 lists.forEach { l ->
                     Text(
-                        "${l.name}  ·  ${l.videoIds.size}", color = p.text, fontSize = 16.sp,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(l.id) }
+                        "${l.name}  ·  ${l.videoIds.size}", color = p.text, fontSize = TextSizes.body,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.s)).clickable { onPick(l.id) }
                             .padding(vertical = 10.dp, horizontal = 6.dp)
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("Νέα λίστα", color = p.muted, fontSize = 13.sp)
+                Text("Νέα λίστα", color = p.muted, fontSize = TextSizes.small)
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
                     placeholder = { Text("π.χ. Πρόβα Σαββάτου") })
             }
@@ -729,14 +730,14 @@ private fun ReanalyzeDialog(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "Με ποιον τρόπο; Τώρα: " + if (song.method == "ai") AnalysisMethod.Ai.label else AnalysisMethod.Classic.label,
-                    color = p.muted, fontSize = 14.sp
+                    color = p.muted, fontSize = TextSizes.body
                 )
                 for ((m, sub) in listOf(
                     AnalysisMethod.Ai to "Πιο σωστή · λίγο πιο αργή",
                     AnalysisMethod.Classic to "Χωρίς AI",
                 )) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { method = m }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable { method = m }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
@@ -744,21 +745,21 @@ private fun ReanalyzeDialog(
                             colors = RadioButtonDefaults.colors(selectedColor = p.accent, unselectedColor = p.dim),
                         )
                         Column {
-                            Text(m.label, color = p.text, fontSize = 15.sp)
-                            Text(sub, color = p.muted, fontSize = 12.sp)
+                            Text(m.label, color = p.text, fontSize = TextSizes.body)
+                            Text(sub, color = p.muted, fontSize = TextSizes.caption)
                         }
                     }
                 }
                 if (song.editCount > 0) {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { keep = !keep }.padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable { keep = !keep }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
                             checked = keep, onCheckedChange = { keep = it },
                             colors = CheckboxDefaults.colors(checkedColor = p.accent, uncheckedColor = p.dim),
                         )
-                        Text("Κράτα τις διορθώσεις μου (${song.editCount})", color = p.text, fontSize = 15.sp)
+                        Text("Κράτα τις διορθώσεις μου (${song.editCount})", color = p.text, fontSize = TextSizes.body)
                     }
                 }
             }
@@ -777,42 +778,36 @@ private fun NextCard(
 ) {
     val p = LocalPalette.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)
-            .border(1.dp, p.line, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(p.panel)
+            .border(1.dp, p.line, RoundedCornerShape(Corners.l)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ΕΠΟΜΕΝΟ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-            Text("Αυτόματα", color = p.text, fontSize = 13.sp)
+            Text("ΕΠΟΜΕΝΟ", color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Text("Αυτόματα", color = p.text, fontSize = TextSizes.small)
             Spacer(Modifier.width(8.dp))
-            androidx.compose.material3.Switch(
-                checked = on, onCheckedChange = onSwitch,
-                colors = androidx.compose.material3.SwitchDefaults.colors(
-                    checkedThumbColor = p.onAccent, checkedTrackColor = p.accent, checkedBorderColor = p.accent,
-                    uncheckedThumbColor = p.muted, uncheckedTrackColor = p.panel2, uncheckedBorderColor = p.line,
-                ),
-            )
+            AppSwitch(on, onSwitch)
         }
         if (!on) {
-            Text("Κλειστό: στο τέλος το τραγούδι σταματά.", color = p.muted, fontSize = 13.sp)
+            Text("Κλειστό: στο τέλος το τραγούδι σταματά.", color = p.muted, fontSize = TextSizes.small)
         } else if (next == null) {
-            Text("Ψάχνω σχετικό τραγούδι…", color = p.muted, fontSize = 13.sp)
+            Text("Ψάχνω σχετικό τραγούδι…", color = p.muted, fontSize = TextSizes.small)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(p.panel2)) {
+            Box(Modifier.size(width = 64.dp, height = 40.dp).clip(RoundedCornerShape(Corners.s)).background(p.panel2)) {
                 if (next.item.thumbnail != null) coil.compose.AsyncImage(
                     next.item.thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(next.item.title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(next.item.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val (status, good) = when {
                     next.ready != null -> "✓ Έτοιμο · οι συγχορδίες περιμένουν" to true
                     next.failed -> "Δεν αναλύθηκε από πριν · θα αναλυθεί όταν έρθει" to false
                     next.fraction != null -> "Αναλύεται από τώρα… ${(next.fraction * 100).toInt()}%" to false
                     else -> "Θα αναλυθεί όταν έρθει (ή με Wi-Fi)" to false
                 }
-                Text(status, color = if (good) Color(0xFF16A34A) else p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, color = if (good) p.good else p.muted, fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 next.fraction?.takeIf { next.ready == null && !next.failed }?.let { f ->
                     Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
                         Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(4.dp).background(p.accent))
@@ -821,14 +816,14 @@ private fun NextCard(
             }
             Spacer(Modifier.width(8.dp))
             Box(
-                Modifier.size(40.dp).clip(CircleShape).border(1.dp, p.line, CircleShape).clickable(onClick = onOther),
+                Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape).border(1.dp, p.line, CircleShape).clickable(onClick = onOther),
                 contentAlignment = Alignment.Center,
             ) { AppIcon(AppIconName.Refresh, p.text, 18.dp) }
             Spacer(Modifier.width(6.dp))
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(p.accent).clickable(onClick = onNow),
+                Modifier.minimumInteractiveComponentSize().size(40.dp).clip(CircleShape).background(p.accent).clickable(onClick = onNow),
                 contentAlignment = Alignment.Center,
-            ) { Text("▶▶", color = p.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("▶▶", color = p.onAccent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -837,28 +832,28 @@ private fun NextCard(
 @Composable
 private fun NextCountdown(next: io.github.bmpapad81.akordio.MainViewModel.UpNext, seconds: Int, onNow: () -> Unit, onCancel: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color(0xD9000000)).padding(10.dp),
+        Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m)).background(Color(0xD9000000)).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Text("Επόμενο σε", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        Text("Επόμενο σε", color = Color.White.copy(alpha = 0.8f), fontSize = TextSizes.caption)
         Box(contentAlignment = Alignment.Center) {
             androidx.compose.material3.CircularProgressIndicator(
                 progress = { seconds / 5f }, color = Color.White, trackColor = Color.White.copy(alpha = 0.25f),
                 strokeWidth = 4.dp, modifier = Modifier.size(48.dp),
             )
-            Text("$seconds", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("$seconds", color = Color.White, fontSize = TextSizes.headline, fontWeight = FontWeight.Bold)
         }
-        Text(next.item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(next.item.title, color = Color.White, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "Ακύρωση", color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                "Ακύρωση", color = Color.White, fontSize = TextSizes.small,
+                modifier = Modifier.clip(RoundedCornerShape(Corners.m)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(Corners.m))
                     .clickable(onClick = onCancel).padding(horizontal = 14.dp, vertical = 6.dp),
             )
             Text(
-                "Παίξε τώρα", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White)
+                "Παίξε τώρα", color = Color.Black, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(Corners.m)).background(Color.White)
                     .clickable(onClick = onNow).padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }

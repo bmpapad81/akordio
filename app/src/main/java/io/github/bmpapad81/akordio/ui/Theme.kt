@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -52,16 +53,16 @@ data class Palette(
 
 val DarkPalette = Palette(
     bg = Color(0xFF17191C), panel = Color(0xFF202327), panel2 = Color(0xFF26292E),
-    line = Color(0xFF33373D), text = Color(0xFFE6E7E9), muted = Color(0xFF9AA0A8),
-    dim = Color(0xFF6F747B), accent = Color(0xFF2DD4BF), onAccent = Color(0xFF042F2E),
+    line = Color(0xFF40454C), text = Color(0xFFE6E7E9), muted = Color(0xFF9AA0A8),
+    dim = Color(0xFF8E949C), accent = Color(0xFF2DD4BF), onAccent = Color(0xFF042F2E),
     accentSoft = Color(0xFF134E4A), past = Color(0xFF1B1E21), string = Color(0xFF4D535A),
     nut = Color(0xFFC4C8CE),
 )
 
 val LightPalette = Palette(
     bg = Color(0xFFF3F1EC), panel = Color(0xFFFFFFFF), panel2 = Color(0xFFF8F7F4),
-    line = Color(0xFFE3E0D8), text = Color(0xFF1F2328), muted = Color(0xFF6B6F76),
-    dim = Color(0xFFA3A6AB), accent = Color(0xFF0F766E), onAccent = Color(0xFFFFFFFF),
+    line = Color(0xFFCFCBC1), text = Color(0xFF1F2328), muted = Color(0xFF5A5E65),
+    dim = Color(0xFF686C73), accent = Color(0xFF0F766E), onAccent = Color(0xFFFFFFFF),
     accentSoft = Color(0xFFCCFBF1), past = Color(0xFFECEAE4), string = Color(0xFFC5C1B8),
     nut = Color(0xFF1F2328), dark = false,
 )
@@ -74,7 +75,7 @@ private val OledPalette = DarkPalette.copy(
 private val AuroraPalette = Palette(
     bg = Color(0xFF0B0D12), panel = Color(0xFF151922), panel2 = Color(0xFF1B2030),
     line = Color(0xFF232937), text = Color(0xFFECEFF5), muted = Color(0xFF8B93A7),
-    dim = Color(0xFF5D6479), accent = Color(0xFF67E8F9), onAccent = Color(0xFF0B0D12),
+    dim = Color(0xFF8B93A7), accent = Color(0xFF67E8F9), onAccent = Color(0xFF0B0D12),
     accentSoft = Color(0xFF1E3A4A), past = Color(0xFF0F1218), string = Color(0xFF3A4256),
     nut = Color(0xFFC9CFDC), next = Color(0xFFC4B5FD),
     accentBrush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFFA78BFA))),
@@ -83,7 +84,7 @@ private val AuroraPalette = Palette(
 private val NeonPalette = Palette(
     bg = Color(0xFF050506), panel = Color(0xFF0E0E11), panel2 = Color(0xFF141418),
     line = Color(0xFF1F1F25), text = Color(0xFFF5F5F7), muted = Color(0xFF8A8A96),
-    dim = Color(0xFF5A5A66), accent = Color(0xFFFF2E88), onAccent = Color(0xFFFFFFFF),
+    dim = Color(0xFF8A8A96), accent = Color(0xFFFF2E88), onAccent = Color(0xFFFFFFFF),
     accentSoft = Color(0xFF4A0F2C), past = Color(0xFF09090B), string = Color(0xFF34343E),
     nut = Color(0xFFD0D0D8), next = Color(0xFF22D3EE), glow = true,
 )
@@ -113,6 +114,39 @@ private fun fromScheme(c: ColorScheme, dark: Boolean) = Palette(
     accentSoft = c.primaryContainer, past = c.surfaceContainerLow, string = c.outlineVariant, nut = c.onSurface,
     next = c.tertiary, dark = dark,
 )
+
+/** Green for "done / in tune", readable on this theme's panels (4.5:1 or more). */
+val Palette.good: Color get() = if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
+
+/** Red for deleting and stopping, readable on this theme's panels. */
+val Palette.danger: Color get() = if (dark) Color(0xFFF87171) else Color(0xFFB42318)
+
+/** Amber for "attention / new version", readable on this theme's panels. */
+val Palette.warn: Color get() = if (dark) Color(0xFFFBBF24) else Color(0xFFB45309)
+
+/**
+ * The type scale of the app: every text uses one of these sizes, so the screens look like
+ * one family. Bigger numbers (tuner, the chord playing now) are display sizes of their own.
+ */
+object TextSizes {
+    val caption = 12.sp
+    val small = 13.sp
+    val body = 15.sp
+    val title = 18.sp
+    val headline = 22.sp
+    val display = 28.sp
+}
+
+/** Corner rounding: small chips and boxes, buttons and fields, cards, big cards and sheets. */
+object Corners {
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 20.dp
+}
+
+/** The least size of anything you tap, as Android asks (48 dp). */
+val TouchSize = 48.dp
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 

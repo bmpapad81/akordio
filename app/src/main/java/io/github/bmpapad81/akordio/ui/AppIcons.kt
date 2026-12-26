@@ -21,7 +21,13 @@ import androidx.compose.ui.unit.sp
 import io.github.bmpapad81.akordio.data.IconStyle
 
 /** Icons drawn by the app itself, in four looks chosen in Settings. */
-enum class AppIconName { Home, Library, Songs, Tuner, Settings, Back, Heart, More, Replay10, Forward10, Play, Pause, Search, Close, Plus, Share, Trash, Shuffle, Pdf, Refresh, Grip, Link, Edit, Hide, Show }
+enum class AppIconName(val spoken: String?) {
+    Home("Αρχική"), Library("Βιβλιοθήκη"), Songs("Τραγούδια"), Tuner("Κούρδισμα"), Settings("Ρυθμίσεις"),
+    Back("Πίσω"), Heart("Αγαπημένο"), More("Περισσότερα"), Replay10("Πίσω 10 δευτερόλεπτα"), Forward10("Μπροστά 10 δευτερόλεπτα"),
+    Play("Αναπαραγωγή"), Pause("Παύση"), Search("Αναζήτηση"), Close("Κλείσιμο"), Plus("Προσθήκη"), Share("Κοινοποίηση"),
+    Trash("Διαγραφή"), Shuffle("Τυχαία σειρά"), Pdf("PDF"), Refresh("Άλλο"), Grip("Μετακίνηση"), Link("Σύνδεσμος"),
+    Edit("Επεξεργασία"), Hide("Απόκρυψη"), Show("Εμφάνιση"),
+}
 
 private const val GEAR =
     "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
@@ -125,6 +131,8 @@ fun AppIcon(
     active: Boolean = false,
     filled: Boolean = false,
     modifier: Modifier = Modifier,
+    /** What TalkBack says; by default the usual meaning of the icon, null for none. */
+    description: String? = name.spoken,
 ) {
     val style = LocalIconStyle.current
     val key = pathFor(name, style)
@@ -137,10 +145,10 @@ fun AppIcon(
     val vector = remember(key, paint) { synchronized(cache) { cache.getOrPut(key + paint) { build(key, paint) } } }
     if (name == AppIconName.Replay10 || name == AppIconName.Forward10) {
         Box(modifier.size(size), contentAlignment = Alignment.Center) {
-            Icon(vector, null, tint = tint, modifier = Modifier.size(size))
+            Icon(vector, description, tint = tint, modifier = Modifier.size(size))
             Text("10", color = tint, fontSize = (size.value * 0.3f).sp, fontWeight = FontWeight.Bold)
         }
     } else {
-        Icon(vector, null, tint = tint, modifier = modifier.size(size))
+        Icon(vector, description, tint = tint, modifier = modifier.size(size))
     }
 }

@@ -138,12 +138,12 @@ private fun ToolsBody(vm: MainViewModel) {
             PAGES.forEachIndexed { i, title ->
                 val on = pager.currentPage == i
                 Column(
-                    Modifier.clip(RoundedCornerShape(10.dp)).clickable { scope.launch { pager.animateScrollToPage(i) } }
+                    Modifier.clip(RoundedCornerShape(Corners.m)).clickable { scope.launch { pager.animateScrollToPage(i) } }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        title, color = if (on) p.text else p.dim, fontSize = 15.sp,
+                        title, color = if (on) p.text else p.dim, fontSize = TextSizes.body,
                         fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Medium,
                     )
                     Spacer(Modifier.height(5.dp))
@@ -181,7 +181,7 @@ private fun MicGate(what: String, content: @Composable () -> Unit) {
     ) {
         Text(
             "$what χρειάζεται το μικρόφωνο για να ακούει το όργανο. Δεν ηχογραφεί και δεν αποθηκεύει τίποτα.",
-            color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+            color = p.muted, fontSize = TextSizes.body, textAlign = TextAlign.Center,
         )
         Text(
             "Επίτρεψε το μικρόφωνο", color = p.onAccent, fontWeight = FontWeight.Bold,
@@ -199,12 +199,12 @@ private fun Picker(label: String, value: String, options: List<String>, onPick: 
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(20.dp)).background(p.panel).clickable { open = true }
+            Modifier.clip(RoundedCornerShape(Corners.xl)).background(p.panel).clickable { open = true }
                 .padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
-            Text("$label: ", color = p.muted, fontSize = 14.sp)
-            Text(value, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("  ▾", color = p.muted, fontSize = 13.sp)
+            Text("$label: ", color = p.muted, fontSize = TextSizes.body)
+            Text(value, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
+            Text("  ▾", color = p.muted, fontSize = TextSizes.small)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o) }, onClick = { open = false; onPick(i) }) }
@@ -301,7 +301,7 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
         if (voiceOn && voiceMissing) {
             Text(
                 "Το κινητό δεν έχει ελληνική φωνή. Πρόσθεσέ τη από τις ρυθμίσεις του κινητού (Μετατροπή κειμένου σε ομιλία).",
-                color = Neon.amber, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+                color = Neon.amber, fontSize = TextSizes.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -324,7 +324,7 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
                     Column(Modifier.padding(bottom = 8.dp)) {
                         Text(
                             if (heard) "%.1f Hz".format(r.hz) else "${tuning.notes.size - shown}η χορδή",
-                            color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace,
                         )
                         Text(
                             when {
@@ -333,7 +333,7 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
                                 else -> "%+d cents · %dη χορδή".format(r.cents.roundToInt(), tuning.notes.size - shown)
                             },
                             color = when { !heard -> Neon.label; inTune -> Neon.mint; r.cents < 0 -> Neon.amber; else -> Neon.blue },
-                            fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace,
                         )
                     }
                 }
@@ -367,7 +367,7 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
                     else -> "↓ ΧΑΛΑΡΩΣΕ ΛΙΓΟ" to Neon.blue
                 }
                 Text(
-                    msg, color = col, fontSize = 22.sp, fontWeight = FontWeight.Black,
+                    msg, color = col, fontSize = TextSizes.headline, fontWeight = FontWeight.Black,
                     style = androidx.compose.ui.text.TextStyle(
                         shadow = androidx.compose.ui.graphics.Shadow(col.copy(alpha = 0.8f), blurRadius = 24f),
                     ),
@@ -375,16 +375,16 @@ private fun TunerPane(instrument: Instrument, active: Boolean) {
                 if (noisy) {
                     Row(
                         Modifier.padding(top = 10.dp, start = 14.dp, end = 14.dp).fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp)).background(Neon.amber.copy(alpha = 0.08f))
-                            .border(1.dp, Neon.amber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(Corners.l)).background(Neon.amber.copy(alpha = 0.08f))
+                            .border(1.dp, Neon.amber.copy(alpha = 0.35f), RoundedCornerShape(Corners.l))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("⚠", color = Neon.amber, fontSize = 18.sp)
+                        Text("⚠", color = Neon.amber, fontSize = TextSizes.title)
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text("Πολύς θόρυβος γύρω", color = Color(0xFFFDE68A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text("Φέρε το κινητό πιο κοντά στο όργανο", color = Color(0xFFCBB26A), fontSize = 12.sp)
+                            Text("Πολύς θόρυβος γύρω", color = Color(0xFFFDE68A), fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
+                            Text("Φέρε το κινητό πιο κοντά στο όργανο", color = Color(0xFFCBB26A), fontSize = TextSizes.caption)
                         }
                     }
                 }
@@ -403,9 +403,9 @@ private fun StringRow(
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
             notes.forEachIndexed { i, midi ->
                 val col = when { i == shown && (heard || locked != null) -> Neon.ice; i in done -> Neon.mint; else -> Neon.idle }
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onTap(i) }.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(Corners.m)).clickable { onTap(i) }.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        Tuner.noteName(midi) + if (locked == i) " 🔒" else "", color = col, fontSize = 15.sp,
+                        Tuner.noteName(midi) + if (locked == i) " 🔒" else "", color = col, fontSize = TextSizes.body,
                         fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
                     )
                 }
@@ -426,7 +426,7 @@ private fun StringRow(
             ) {
                 Text(
                     Tuner.noteName(midi), color = when { on -> Neon.ice; i in done -> Neon.mint; else -> Neon.label },
-                    fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
+                    fontSize = TextSizes.body, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
                 )
             }
         }
@@ -437,9 +437,9 @@ private fun StringRow(
 private fun NeonChip(text: String, on: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Text(
-        text, color = if (on) p.accent else p.muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(16.dp))
-            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(16.dp))
+        text, color = if (on) p.accent else p.muted, fontSize = TextSizes.small, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(Corners.l))
+            .border(1.dp, if (on) p.accent else p.line, RoundedCornerShape(Corners.l))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }
@@ -468,13 +468,13 @@ private fun LookChip(withNoise: Boolean = false) {
     Box {
         NeonChip("✦ ${look.label}") { open = true }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text("Εμφάνιση (για όλα τα εργαλεία)", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Text("Εμφάνιση (για όλα τα εργαλεία)", fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             TunerLook.entries.forEach { l ->
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text((if (l == look) "◉ " else "○ ") + l.label, fontWeight = FontWeight.Bold)
-                            Text(l.note, fontSize = 12.sp)
+                            Text(l.note, fontSize = TextSizes.caption)
                         }
                     },
                     onClick = { open = false; ToolPrefs.changeLook(l) },
@@ -552,9 +552,9 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                 else -> "● Ακούω…"
             }
             Text(
-                status, color = if (live) Color(0xFFFCA5A5) else Neon.label, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                    .border(1.dp, if (live) Color(0x80EF4444) else Neon.cyan.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                status, color = if (live) Color(0xFFFCA5A5) else Neon.label, fontSize = TextSizes.small,
+                modifier = Modifier.clip(RoundedCornerShape(Corners.l))
+                    .border(1.dp, if (live) Color(0x80EF4444) else Neon.cyan.copy(alpha = 0.25f), RoundedCornerShape(Corners.l))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
             if (!h.recording) NeonChip("● Καταγραφή") { listener.startRecording() }
@@ -570,7 +570,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                 if (chord == null) {
                     Spacer(Modifier.weight(1f))
                     Text("–", color = Neon.idle, fontSize = 96.sp, fontWeight = FontWeight.Black)
-                    Text("Παίξε στο όργανο ή βάλε ένα τραγούδι να παίζει δίπλα", color = Neon.label, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text("Παίξε στο όργανο ή βάλε ένα τραγούδι να παίζει δίπλα", color = Neon.label, fontSize = TextSizes.small, textAlign = TextAlign.Center)
                     Spacer(Modifier.weight(1f))
                 } else {
                     val shape = Music.shape(chord, prefs.instrument, prefs.leftHanded)
@@ -580,7 +580,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                             chord.replace("#", "♯"), color = Neon.ice, fontSize = 60.sp, fontWeight = FontWeight.Black, lineHeight = 60.sp,
                             style = glowStyle(Neon.cyan),
                         )
-                        Text(Music.keyNameGreek(chord), color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                        Text(Music.keyNameGreek(chord), color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace)
                     }
                     Box(
                         Modifier.weight(1f).fillMaxWidth()
@@ -591,7 +591,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                             diagram && shape != null -> NeonChordDiagram(shape)
                             diagram -> {
                                 val notes = Music.pitchClasses(chord)?.joinToString(" · ") { Tuner.noteName(it) } ?: ""
-                                Text(notes, color = Neon.cyan, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                                Text(notes, color = Neon.cyan, fontSize = TextSizes.display, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             }
                             look == TunerLook.Planet -> ChordPlanet(chord, h.trail.dropLast(1), sure, live, phase)
                             else -> ChordHologram(chord, Music.pitchClasses(chord), sure, phase)
@@ -606,7 +606,7 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                                     (if (live) "  ·  σιγουριά ${(h.confidence * 100).roundToInt()}%" else "")
                             else -> Music.keyNameGreek(chord) + " · πάτα για το διάγραμμα"
                         },
-                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
+                        color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center,
                     )
                 }
             }
@@ -618,11 +618,11 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
                 last.forEachIndexed { i, c ->
                     val now = i == last.lastIndex
                     Text(
-                        c.replace("#", "♯"), color = if (now) Neon.ice else Neon.label, fontSize = 14.sp,
+                        c.replace("#", "♯"), color = if (now) Neon.ice else Neon.label, fontSize = TextSizes.body,
                         fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        modifier = Modifier.clip(RoundedCornerShape(Corners.m))
                             .background(if (now) Neon.cyan.copy(alpha = 0.12f) else Color.Transparent)
-                            .border(1.dp, if (now) Neon.cyan else Neon.cyan.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                            .border(1.dp, if (now) Neon.cyan else Neon.cyan.copy(alpha = 0.2f), RoundedCornerShape(Corners.m))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -630,13 +630,13 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 h.key?.let {
-                    Text("Τονικότητα: ", color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                    Text(Music.keyNameGreek(it), color = Color(0xFF5EEAD4), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                    Text("  ·  ", color = Neon.label, fontSize = 12.sp)
+                    Text("Τονικότητα: ", color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace)
+                    Text(Music.keyNameGreek(it), color = Color(0xFF5EEAD4), fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text("  ·  ", color = Neon.label, fontSize = TextSizes.caption)
                 }
                 Text(
-                    "Καθαρισμός", color = Color(0xFF5EEAD4), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { listener.clear() }.padding(horizontal = 6.dp, vertical = 6.dp),
+                    "Καθαρισμός", color = Color(0xFF5EEAD4), fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.clip(RoundedCornerShape(Corners.s)).clickable { listener.clear() }.padding(horizontal = 6.dp, vertical = 6.dp),
                 )
             }
         }
@@ -646,9 +646,9 @@ private fun ChordsPane(vm: MainViewModel, active: Boolean) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "🔎 Τι τραγούδι είναι;", color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                .border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            "🔎 Τι τραγούδι είναι;", color = Neon.ice, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(Corners.l))
+                .border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(Corners.l))
                 .clickable { identifySong(context) { listener.stop() } }
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         )
@@ -684,19 +684,19 @@ private object MicSession {
 private fun RecordingBar(steps: Int, onStop: () -> Unit) {
     val red = Color(0xFFEF4444)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(red.copy(alpha = 0.08f))
-            .border(1.dp, red.copy(alpha = 0.45f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(red.copy(alpha = 0.08f))
+            .border(1.dp, red.copy(alpha = 0.45f), RoundedCornerShape(Corners.l)).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(12.dp).clip(CircleShape).background(red))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("ΚΑΤΑΓΡΑΦΗ · ${MicSongs.time(steps)}", color = Color(0xFFFECACA), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
-            Text("μόνο συγχορδίες, όχι ήχος", color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("ΚΑΤΑΓΡΑΦΗ · ${MicSongs.time(steps)}", color = Color(0xFFFECACA), fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
+            Text("μόνο συγχορδίες, όχι ήχος", color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace)
         }
         Text(
-            "■ Τέλος", color = Color(0xFF450A0A), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFFCA5A5)).clickable(onClick = onStop)
+            "■ Τέλος", color = Color(0xFF450A0A), fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.clip(RoundedCornerShape(Corners.m)).background(Color(0xFFFCA5A5)).clickable(onClick = onStop)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
@@ -705,27 +705,27 @@ private fun RecordingBar(steps: Int, onStop: () -> Unit) {
 @Composable
 private fun MatchCard(matches: List<MicSongs.Match>, onOpen: (io.github.bmpapad81.akordio.data.SavedSong) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Neon.space)
-            .border(1.dp, Neon.cyan.copy(alpha = 0.3f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(Neon.space)
+            .border(1.dp, Neon.cyan.copy(alpha = 0.3f), RoundedCornerShape(Corners.l)).padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Text("// ΜΟΙΑΖΕΙ ΜΕ", color = Color(0xFF5EEAD4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+        Text("// ΜΟΙΑΖΕΙ ΜΕ", color = Color(0xFF5EEAD4), fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
         matches.forEach { m ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(m.song) }.padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable { onOpen(m.song) }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(m.song.title, color = Neon.ice, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    Text(m.song.title, color = Neon.ice, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(m.song.artist.takeIf { it.isNotBlank() },
                             if (m.semitones != 0) "σε άλλο τόνο (${if (m.semitones > 0) "+" else ""}${m.semitones})" else null)
                             .joinToString(" · "),
-                        color = Neon.label, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                        color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace, maxLines = 1,
                     )
                 }
                 val pct = (m.score * 100).roundToInt()
-                Text("$pct%", color = if (pct >= 75) Color(0xFF86EFAC) else Neon.label, fontSize = 13.sp,
+                Text("$pct%", color = if (pct >= 75) Color(0xFF86EFAC) else Neon.label, fontSize = TextSizes.small,
                     fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Monospace)
             }
         }
@@ -766,21 +766,21 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF0B1219))
                 .border(1.dp, Neon.cyan.copy(alpha = 0.4f), RoundedCornerShape(26.dp)).padding(18.dp),
         ) {
-            Text("Αποθήκευση καταγραφής", color = Neon.ice, fontSize = 19.sp, fontWeight = FontWeight.Black)
+            Text("Αποθήκευση καταγραφής", color = Neon.ice, fontSize = TextSizes.title, fontWeight = FontWeight.Black)
             Text(
                 "${MicSongs.time(steps.size)} · ${bars.size} μέτρα · ${Music.keyNameGreek(key)}",
-                color = Neon.label, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
+                color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace,
             )
             Spacer(Modifier.height(12.dp))
             androidx.compose.foundation.text.BasicTextField(
                 MicSession.title, { MicSession.title = it }, singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = Neon.ice, fontSize = 15.sp),
+                textStyle = androidx.compose.ui.text.TextStyle(color = Neon.ice, fontSize = TextSizes.body),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Neon.cyan),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, Neon.cyan, RoundedCornerShape(12.dp))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).border(1.dp, Neon.cyan, RoundedCornerShape(Corners.m))
                     .padding(horizontal = 12.dp, vertical = 11.dp),
             )
             Spacer(Modifier.height(12.dp))
-            Text("// ΣΥΓΧΟΡΔΙΕΣ ΣΕ ΜΕΤΡΑ", color = Color(0xFF5EEAD4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+            Text("// ΣΥΓΧΟΡΔΙΕΣ ΣΕ ΜΕΤΡΑ", color = Color(0xFF5EEAD4), fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
             Spacer(Modifier.height(8.dp))
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
@@ -791,11 +791,11 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
                         for (i in 0 until 4) {
                             val t = row.getOrNull(i)
                             Box(
-                                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
-                                    .border(1.dp, if (t == null) Color.Transparent else Neon.cyan.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
+                                Modifier.weight(1f).clip(RoundedCornerShape(Corners.s))
+                                    .border(1.dp, if (t == null) Color.Transparent else Neon.cyan.copy(alpha = 0.35f), RoundedCornerShape(Corners.s))
                                     .padding(horizontal = 6.dp, vertical = 8.dp),
                             ) {
-                                Text((t ?: "").replace("#", "♯"), color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                                Text((t ?: "").replace("#", "♯"), color = Neon.ice, fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold,
                                     fontFamily = FontFamily.Monospace, maxLines = 1)
                             }
                         }
@@ -803,11 +803,11 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Text("Διορθώσεις και αλλαγή τόνου γίνονται μετά, από τα Τραγούδια.", color = Neon.label, fontSize = 11.5.sp)
+            Text("Διορθώσεις και αλλαγή τόνου γίνονται μετά, από τα Τραγούδια.", color = Neon.label, fontSize = TextSizes.caption)
             Spacer(Modifier.height(14.dp))
             Text(
-                "💾 Αποθήκευση στα Τραγούδια", color = Color(0xFF042F2E), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Neon.cyan)
+                "💾 Αποθήκευση στα Τραγούδια", color = Color(0xFF042F2E), fontSize = TextSizes.body, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(Neon.cyan)
                     .clickable {
                         val song = MicSongs.song(MicSession.title, steps)
                         vm.saveMicSong(song)
@@ -832,8 +832,8 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "Πέτα την", color = Color(0xFFFCA5A5), fontSize = 13.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { MicSession.done() }.padding(8.dp),
+                "Πέτα την", color = Color(0xFFFCA5A5), fontSize = TextSizes.small, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable { MicSession.done() }.padding(8.dp),
             )
         }
     }
@@ -842,8 +842,8 @@ private fun RecordingSheet(vm: MainViewModel, steps: List<String>) {
 @Composable
 private fun SheetButton(text: String, modifier: Modifier, onClick: () -> Unit) {
     Text(
-        text, color = Neon.ice, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+        text, color = Neon.ice, fontSize = TextSizes.small, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        modifier = modifier.clip(RoundedCornerShape(Corners.m)).border(1.dp, Neon.cyan.copy(alpha = 0.45f), RoundedCornerShape(Corners.m))
             .clickable(onClick = onClick).padding(11.dp),
     )
 }
@@ -923,7 +923,7 @@ private fun MetronomePane() {
                     Text("$bpm", color = Neon.ice, fontSize = 72.sp, fontWeight = FontWeight.Black, lineHeight = 72.sp, style = glowStyle(Neon.cyan))
                     Text(
                         "BPM · ${METERS[meterIdx].first}" + if (groups.size > 1) " · " + groups.joinToString("+") else "",
-                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace,
                     )
                     Spacer(Modifier.height(14.dp))
                     MetroLaser(frame, Modifier.weight(1f))
@@ -934,13 +934,13 @@ private fun MetronomePane() {
                     Text(
                         METERS[meterIdx].first + (if (groups.size > 1) " · " + groups.joinToString("+") else "") +
                             if (running && beat >= 0) " · χτύπος ${beat + 1} από ${pattern.size}" else "",
-                        color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                        color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace,
                     )
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Χτύπα την οθόνη στον ρυθμό · σύρε πάνω-κάτω", color = Neon.label, fontSize = 12.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
+        Text("Χτύπα την οθόνη στον ρυθμό · σύρε πάνω-κάτω", color = Neon.label, fontSize = TextSizes.caption, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             RoundNeon("−") { setBpm(bpm - 1) }
@@ -962,7 +962,7 @@ private fun RoundNeon(text: String, onClick: () -> Unit) {
     Box(
         Modifier.size(48.dp).clip(CircleShape).border(1.dp, Neon.cyan.copy(alpha = 0.35f), CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = Neon.label, fontSize = 22.sp, fontFamily = FontFamily.Monospace) }
+    ) { Text(text, color = Neon.label, fontSize = TextSizes.headline, fontFamily = FontFamily.Monospace) }
 }
 
 /** A pill in a segmented row (kept for other screens). */
@@ -970,9 +970,9 @@ private fun RoundNeon(text: String, onClick: () -> Unit) {
 fun TabPill(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Box(
-        modifier.height(38.dp).clip(RoundedCornerShape(9.dp)).background(if (selected) p.accent else Color.Transparent).clickable(onClick = onClick),
+        modifier.height(38.dp).clip(RoundedCornerShape(Corners.s)).background(if (selected) p.accent else Color.Transparent).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = if (selected) p.onAccent else p.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = if (selected) p.onAccent else p.muted, fontSize = TextSizes.body, fontWeight = FontWeight.Medium)
     }
 }

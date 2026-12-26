@@ -2,6 +2,7 @@
 
 package io.github.bmpapad81.akordio.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import io.github.bmpapad81.akordio.data.MicSongs
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -151,15 +152,15 @@ fun HomeScreen(vm: MainViewModel) {
             LaunchedEffect(u) { kotlinx.coroutines.delay(6000); vm.dismissHomeUndo() }
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = if (onHome) 72.dp else 14.dp).fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp)).background(p.text)
+                    .shadow(8.dp, RoundedCornerShape(Corners.m))
+                    .clip(RoundedCornerShape(Corners.m)).background(p.text)
                     .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(u.message, color = p.bg, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(u.message, color = p.bg, fontSize = TextSizes.body, modifier = Modifier.weight(1f))
                 Text(
-                    "Αναίρεση", color = if (p.dark) Color(0xFF0F766E) else p.accentSoft, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.undoHome() }.padding(horizontal = 10.dp, vertical = 8.dp)
+                    "Αναίρεση", color = if (p.dark) Color(0xFF0F766E) else p.accentSoft, fontSize = TextSizes.body, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.clip(RoundedCornerShape(Corners.s)).clickable { vm.undoHome() }.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
         }
@@ -185,19 +186,19 @@ private fun SearchField(vm: MainViewModel, active: Boolean, onFocus: (Boolean) -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).then(if (active) Modifier.clickable(onClick = onClose) else Modifier),
+            Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).then(if (active) Modifier.clickable(onClick = onClose) else Modifier),
             contentAlignment = Alignment.Center,
         ) { AppIcon(if (active) AppIconName.Back else AppIconName.Search, p.muted, 20.dp) }
         Spacer(Modifier.width(4.dp))
         Box(Modifier.weight(1f)) {
             if (vm.query.isEmpty()) {
-                Text("Ψάξε τραγούδι ή βάλε link", color = p.muted, fontSize = 15.sp, maxLines = 1)
+                Text("Ψάξε τραγούδι ή βάλε link", color = p.muted, fontSize = TextSizes.body, maxLines = 1)
             }
             BasicTextField(
                 value = vm.query,
                 onValueChange = { vm.query = it },
                 singleLine = true,
-                textStyle = TextStyle(color = p.text, fontSize = 15.sp),
+                textStyle = TextStyle(color = p.text, fontSize = TextSizes.body),
                 cursorBrush = SolidColor(p.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); vm.search() }),
@@ -208,7 +209,7 @@ private fun SearchField(vm: MainViewModel, active: Boolean, onFocus: (Boolean) -
             CircularProgressIndicator(Modifier.size(20.dp), color = p.accent, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (vm.query.isNotEmpty()) {
-            Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.clearSearch() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).clickable { vm.clearSearch() }, contentAlignment = Alignment.Center) {
                 AppIcon(AppIconName.Close, p.muted, 18.dp)
             }
         }
@@ -242,20 +243,20 @@ private fun SearchContent(vm: MainViewModel, hideKeyboard: () -> Unit) {
                 }
             }
         }
-        vm.searchError?.let { e -> item { Text(e, color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp)) } }
+        vm.searchError?.let { e -> item { Text(e, color = p.muted, fontSize = TextSizes.small, modifier = Modifier.padding(vertical = 12.dp)) } }
         if (vm.recentSearches.isNotEmpty() && vm.results.isEmpty()) {
             item { Label("Πρόσφατες αναζητήσεις") }
             items(vm.recentSearches, key = { "q$it" }) { q ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
                         .clickable { vm.query = q; hideKeyboard(); vm.search() }
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AppIcon(AppIconName.Refresh, p.dim, 18.dp)
                     Spacer(Modifier.width(14.dp))
-                    Text(q, color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.forgetSearch(q) }, contentAlignment = Alignment.Center) {
+                    Text(q, color = p.text, fontSize = TextSizes.body, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).clickable { vm.forgetSearch(q) }, contentAlignment = Alignment.Center) {
                         AppIcon(AppIconName.Close, p.dim, 16.dp)
                     }
                 }
@@ -265,7 +266,7 @@ private fun SearchContent(vm: MainViewModel, hideKeyboard: () -> Unit) {
             item {
                 Text(
                     "Γράψε ένα τραγούδι ή κάνε «Κοινοποίηση» από την εφαρμογή βίντεο στο Akordio.",
-                    color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp),
+                    color = p.muted, fontSize = TextSizes.body, modifier = Modifier.padding(top = 12.dp),
                 )
             }
         }
@@ -274,7 +275,7 @@ private fun SearchContent(vm: MainViewModel, hideKeyboard: () -> Unit) {
 
 @Composable
 private fun Label(text: String) {
-    Text(text, color = LocalPalette.current.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    Text(text, color = LocalPalette.current.dim, fontSize = TextSizes.caption, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
 }
 
 // ---------------------------------------------------------------- cards
@@ -309,7 +310,7 @@ private fun ClipboardCard(vm: MainViewModel) {
     val c = clip ?: return
     if (c.first == vm.dismissedLink) return
     Row(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.accentSoft)
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(p.accentSoft)
             .clickable {
                 val text = c.second ?: runCatching {
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString()
@@ -326,10 +327,10 @@ private fun ClipboardCard(vm: MainViewModel) {
         AppIcon(AppIconName.Link, p.accent, 22.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (c.second != null) "Βρέθηκε link στο πρόχειρο" else "Άνοιγμα από το πρόχειρο", color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(c.second ?: "Επικόλλησε το link που αντέγραψες", color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (c.second != null) "Βρέθηκε link στο πρόχειρο" else "Άνοιγμα από το πρόχειρο", color = p.accent, fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
+            Text(c.second ?: "Επικόλλησε το link που αντέγραψες", color = p.muted, fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.dismissLink(c.first) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).clickable { vm.dismissLink(c.first) }, contentAlignment = Alignment.Center) {
             AppIcon(AppIconName.Close, p.muted, 16.dp)
         }
     }
@@ -342,7 +343,7 @@ private fun AnalysisCard(vm: MainViewModel) {
     val st by vm.analysis.collectAsState()
     val item = st.item ?: return
     val title = st.title.ifEmpty { item.title.ifEmpty { "Νέο τραγούδι" } }
-    Box(Modifier.padding(top = 10.dp).fillMaxWidth().glass(p, RoundedCornerShape(16.dp)).clickable { vm.openAnalysis() }) {
+    Box(Modifier.padding(top = 10.dp).fillMaxWidth().glass(p, RoundedCornerShape(Corners.l)).clickable { vm.openAnalysis() }) {
         Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
                 st.done != null -> Box(Modifier.size(30.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
@@ -361,7 +362,7 @@ private fun AnalysisCard(vm: MainViewModel) {
                         st.error != null -> "$title · δεν αναλύθηκε"
                         else -> "$title · ανάλυση…"
                     },
-                    color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     when {
@@ -369,11 +370,11 @@ private fun AnalysisCard(vm: MainViewModel) {
                         st.error != null -> "Πάτα για λεπτομέρειες"
                         else -> "${overall(st.step, st.fraction)}% · μπορείς να συνεχίσεις κανονικά"
                     },
-                    color = p.muted, fontSize = 12.sp,
+                    color = p.muted, fontSize = TextSizes.caption,
                 )
             }
             if (st.done != null || st.error != null) {
-                Box(Modifier.size(36.dp).clip(CircleShape).clickable { vm.dismissAnalysis() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).clickable { vm.dismissAnalysis() }, contentAlignment = Alignment.Center) {
                     AppIcon(AppIconName.Close, p.muted, 16.dp)
                 }
             }
@@ -409,7 +410,7 @@ private fun Overview(vm: MainViewModel, onLongPress: (SavedSong) -> Unit, onNewL
         item(key = "top") {
             Column {
                 Row(Modifier.padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Akordio", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                    Text("Akordio", color = p.text, fontSize = TextSizes.display, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                     Box(
                         Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF0F766E)),
                         contentAlignment = Alignment.Center,
@@ -459,7 +460,7 @@ private fun Overview(vm: MainViewModel, onLongPress: (SavedSong) -> Unit, onNewL
                         vm.allSongs.isNotEmpty() -> "Όλα τα τραγούδια σου είναι κρυμμένα."
                         else -> "Γράψε ένα τραγούδι στην αναζήτηση κάτω ή κάνε «Κοινοποίηση» από την εφαρμογή βίντεο στο Akordio."
                     },
-                    color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp),
+                    color = p.muted, fontSize = TextSizes.body, modifier = Modifier.padding(top = 12.dp),
                 )
             }
         }
@@ -486,12 +487,12 @@ private fun Overview(vm: MainViewModel, onLongPress: (SavedSong) -> Unit, onNewL
         if (hiddenCount > 0) {
             item(key = "hidden") {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp))
+                    Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(Corners.m))
                         .clickable { vm.filter = SongFilter.Hidden }.padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
-                    Text(if (hiddenCount == 1) "1 κρυμμένο · " else "$hiddenCount κρυμμένα · ", color = p.dim, fontSize = 13.sp)
-                    Text("Δείξ' τα", color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if (hiddenCount == 1) "1 κρυμμένο · " else "$hiddenCount κρυμμένα · ", color = p.dim, fontSize = TextSizes.small)
+                    Text("Δείξ' τα", color = p.muted, fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -502,7 +503,7 @@ private fun Overview(vm: MainViewModel, onLongPress: (SavedSong) -> Unit, onNewL
 private fun SectionTitle(text: String, trailing: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = p.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+        Text(text, color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
         trailing()
     }
 }
@@ -510,19 +511,19 @@ private fun SectionTitle(text: String, trailing: @Composable () -> Unit = {}) {
 @Composable
 private fun ContinueCard(s: SavedSong, onClick: () -> Unit, onLongClick: () -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.width(124.dp).clip(RoundedCornerShape(16.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
-        Box(Modifier.size(124.dp).clip(RoundedCornerShape(16.dp)).background(p.panel2)) {
+    Column(Modifier.width(124.dp).clip(RoundedCornerShape(Corners.l)).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Box(Modifier.size(124.dp).clip(RoundedCornerShape(Corners.l)).background(p.panel2)) {
             if (s.thumbnail != null) AsyncImage(s.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (s.key.isNotEmpty()) {
                 Text(
-                    s.key.replace("#", "♯"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
+                    s.key.replace("#", "♯"), color = Color.White, fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(RoundedCornerShape(Corners.s))
                         .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 7.dp, vertical = 3.dp),
                 )
             }
         }
-        Text(s.title, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
-        Text(s.artist, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.title, color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+        Text(s.artist, color = p.muted, fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -548,13 +549,13 @@ private fun ListTiles(vm: MainViewModel, onNewList: () -> Unit) {
         }
         add { m ->
             Box(
-                m.height(88.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, p.line, RoundedCornerShape(20.dp)).clickable(onClick = onNewList),
+                m.height(88.dp).clip(RoundedCornerShape(Corners.xl)).border(1.5.dp, p.line, RoundedCornerShape(Corners.xl)).clickable(onClick = onNewList),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(AppIconName.Plus, p.muted, 18.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Νέα λίστα", color = p.muted, fontSize = 14.sp)
+                    Text("Νέα λίστα", color = p.muted, fontSize = TextSizes.body)
                 }
             }
         }
@@ -580,9 +581,9 @@ private fun ListTile(
     var menu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(false) }
     Box(
-        modifier.height(88.dp).clip(RoundedCornerShape(20.dp))
+        modifier.height(88.dp).clip(RoundedCornerShape(Corners.xl))
             .background(tint.copy(alpha = if (p.dark) 0.16f else 0.18f))
-            .border(1.dp, glassEdge(p), RoundedCornerShape(20.dp))
+            .border(1.dp, glassEdge(p), RoundedCornerShape(Corners.xl))
             .combinedClickable(
                 onClick = onOpen,
                 onLongClick = if (list == null) null else ({ haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }),
@@ -595,9 +596,9 @@ private fun ListTile(
                     AppIcon(AppIconName.Heart, p.text, 15.dp, filled = true)
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(name, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (count == 1) "1 τραγούδι" else "$count τραγούδια", color = p.muted, fontSize = 12.sp)
+            Text(if (count == 1) "1 τραγούδι" else "$count τραγούδια", color = p.muted, fontSize = TextSizes.caption)
         }
         if (count > 0) {
             Box(
@@ -626,11 +627,11 @@ private fun AllHeader(vm: MainViewModel, count: Int) {
     val p = LocalPalette.current
     SectionTitle("Όλα τα τραγούδια · $count") {
         Text(
-            "Εύκολα", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            "Εύκολα", fontSize = TextSizes.caption, fontWeight = FontWeight.Bold,
             color = if (vm.easyOnly) p.onAccent else p.muted,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            modifier = Modifier.clip(RoundedCornerShape(Corners.m))
                 .background(if (vm.easyOnly) p.accent else Color.Transparent)
-                .border(1.dp, if (vm.easyOnly) p.accent else p.line, RoundedCornerShape(12.dp))
+                .border(1.dp, if (vm.easyOnly) p.accent else p.line, RoundedCornerShape(Corners.m))
                 .clickable { vm.toggleEasy() }.padding(horizontal = 10.dp, vertical = 5.dp),
         )
         Spacer(Modifier.width(4.dp))
@@ -666,7 +667,7 @@ private fun KeyWheel(vm: MainViewModel) {
                             k.name.replace("#", "♯"), fontSize = if (k.minor) 11.sp else 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                             color = if (on) p.onAccent else if (n > 0) p.text else p.dim,
                         )
-                        if (n > 0) Text("$n", fontSize = 9.sp, lineHeight = 9.sp, color = if (on) p.onAccent else p.muted)
+                        if (n > 0) Text("$n", fontSize = TextSizes.caption, lineHeight = 9.sp, color = if (on) p.onAccent else p.muted)
                     }
                 }
             }
@@ -674,14 +675,14 @@ private fun KeyWheel(vm: MainViewModel) {
                 Text(pick?.name?.replace("#", "♯") ?: "Όλες", color = p.accent, fontSize = if (pick == null) 18.sp else 28.sp, fontWeight = FontWeight.Black)
                 Text(
                     if (pick == null) "πάτα μια τονικότητα" else { val n = counts[pick] ?: 0; if (n == 1) "1 τραγούδι" else "$n τραγούδια" },
-                    color = p.muted, fontSize = 11.sp,
+                    color = p.muted, fontSize = TextSizes.caption,
                 )
             }
         }
         if (pick != null) {
             Text(
                 "Σε ${pick.name.replace("#", "♯")} και συγγενικές (${pick.related().joinToString(", ") { it.name.replace("#", "♯") }})",
-                color = p.dim, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                color = p.dim, fontSize = TextSizes.caption, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
             )
         }
     }
@@ -712,14 +713,14 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).glass(p, CircleShape).clickable { vm.filter = SongFilter.All }, contentAlignment = Alignment.Center) {
+            Box(Modifier.minimumInteractiveComponentSize().size(40.dp).glass(p, CircleShape).clickable { vm.filter = SongFilter.All }, contentAlignment = Alignment.Center) {
                 AppIcon(AppIconName.Back, p.text, 20.dp)
             }
             Spacer(Modifier.width(12.dp))
-            Text(title, color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(title, color = p.text, fontSize = TextSizes.headline, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (list != null) {
                 Box {
-                    Box(Modifier.size(40.dp).glass(p, CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.minimumInteractiveComponentSize().size(40.dp).glass(p, CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
                         AppIcon(AppIconName.More, p.text, 20.dp)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -732,7 +733,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
         Text(
             if (filter == SongFilter.Hidden) "Δεν φαίνονται στα «Όλα». Υπάρχουν ακόμα στα Αγαπημένα και στις λίστες σου."
             else (if (songs.size == 1) "1 τραγούδι" else "${songs.size} τραγούδια") + if (minutes > 0) " · $minutes λεπτά" else "",
-            color = p.muted, fontSize = 13.sp,
+            color = p.muted, fontSize = TextSizes.small,
         )
         if (filter != SongFilter.Hidden && songs.isNotEmpty()) {
             Row(Modifier.padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -744,7 +745,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
                 ) {
                     AppIcon(AppIconName.Play, p.onAccent, 18.dp, filled = true)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (list != null) "Παίξε τη λίστα" else "Παίξε τα αγαπημένα", color = p.onAccent, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (list != null) "Παίξε τη λίστα" else "Παίξε τα αγαπημένα", color = p.onAccent, fontSize = TextSizes.body, fontWeight = FontWeight.ExtraBold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(
@@ -755,7 +756,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
             }
         }
         if (list != null && songs.size > 1) {
-            Text("Σύρε τη λαβή ═ για να αλλάξεις τη σειρά", color = p.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+            Text("Σύρε τη λαβή ═ για να αλλάξεις τη σειρά", color = p.dim, fontSize = TextSizes.caption, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
         }
         if (songs.isEmpty()) {
             Text(
@@ -764,7 +765,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
                     SongFilter.Hidden -> "Δεν υπάρχουν κρυμμένα τραγούδια."
                     else -> "Η λίστα είναι άδεια. Κράτα πατημένο ένα τραγούδι και διάλεξε «Σε λίστα»."
                 },
-                color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 20.dp),
+                color = p.muted, fontSize = TextSizes.body, modifier = Modifier.padding(top = 20.dp),
             )
             return@Column
         }
@@ -783,7 +784,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
                             translationY = if (dragging) dragOffset else 0f
                             if (dragging) { scaleX = 1.02f; scaleY = 1.02f }
                         }
-                        .then(if (dragging) Modifier.shadow(12.dp, RoundedCornerShape(18.dp)) else Modifier)
+                        .then(if (dragging) Modifier.shadow(12.dp, RoundedCornerShape(Corners.l)) else Modifier)
                 ) {
                     SwipeRow(
                         label = if (filter == SongFilter.Hidden) "Διαγραφή" else "Βγάλε",
@@ -860,7 +861,7 @@ private fun SwipeRow(label: String, hide: Boolean = false, onSwiped: () -> Unit,
             val bg = if (hide) Color(0xFF78350F) else Color(0xFF7F1D1D)
             val fg = if (hide) Color(0xFFFDE68A) else Color(0xFFFECACA)
             Row(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+                Modifier.fillMaxSize().clip(RoundedCornerShape(Corners.l))
                     .background(if (showing) bg else Color.Transparent)
                     .padding(horizontal = 22.dp),
                 horizontalArrangement = Arrangement.End,
@@ -869,7 +870,7 @@ private fun SwipeRow(label: String, hide: Boolean = false, onSwiped: () -> Unit,
                 if (showing) {
                     AppIcon(if (hide) AppIconName.Hide else AppIconName.Trash, fg, 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(label, color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(label, color = fg, fontWeight = FontWeight.Bold, fontSize = TextSizes.small)
                 }
             }
         },
@@ -894,7 +895,7 @@ private fun SongRow(
     handleActive: Boolean = false,
 ) {
     val p = LocalPalette.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Corners.l)
     Row(
         Modifier.fillMaxWidth().height(if (summary != null) TALL_ROW else ROW_HEIGHT)
             .then(if (solid) Modifier.clip(shape).background(p.panel2) else Modifier.glass(p, shape))
@@ -902,22 +903,22 @@ private fun SongRow(
             .padding(start = 10.dp, end = if (handle != null) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.panel2)) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(Corners.m)).background(p.panel2)) {
             if (thumb != null) AsyncImage(thumb, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (hidden) {
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "κρυμμένο", color = Color(0xFFFDE68A), fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        "κρυμμένο", color = Color(0xFFFDE68A), fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF78350F)).padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }
-            if (sub.isNotEmpty()) Text(sub, color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (summary != null && summary.count > 0) ChordStrip(summary, key)
         }
         if (favorite) {
@@ -927,15 +928,15 @@ private fun SongRow(
         if (!key.isNullOrEmpty() && (summary == null || summary.count == 0)) {
             Spacer(Modifier.width(8.dp))
             Text(
-                key.replace("#", "♯"), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(p.accentSoft).padding(horizontal = 8.dp, vertical = 4.dp),
+                key.replace("#", "♯"), color = p.accent, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(Corners.s)).background(p.accentSoft).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
         if (action != null) {
             Spacer(Modifier.width(8.dp))
             Text(
-                action.first, color = p.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(p.accentSoft).clickable(onClick = action.second)
+                action.first, color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.clip(RoundedCornerShape(Corners.m)).background(p.accentSoft).clickable(onClick = action.second)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
             )
         }
@@ -961,7 +962,7 @@ private fun ChordStrip(summary: ChordSummary, key: String?) {
             chips.forEachIndexed { i, c ->
                 val isKey = i == 0 && key != null && c == key
                 Text(
-                    c.replace("#", "♯"), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                    c.replace("#", "♯"), fontSize = TextSizes.caption, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     color = if (isKey) p.accent else p.text,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp))
                         .background(if (isKey) p.accentSoft else p.text.copy(alpha = 0.08f))
@@ -970,7 +971,7 @@ private fun ChordStrip(summary: ChordSummary, key: String?) {
             }
         }
         Spacer(Modifier.width(6.dp))
-        Text("${summary.count}", color = p.dim, fontSize = 11.sp)
+        Text("${summary.count}", color = p.dim, fontSize = TextSizes.caption)
         Spacer(Modifier.width(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             repeat(3) { i ->
@@ -990,8 +991,8 @@ private fun SortMenu(vm: MainViewModel) {
     var open by remember { mutableStateOf(false) }
     Box {
         Text(
-            vm.sort.label + " ▾", color = p.muted, fontSize = 12.sp,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
+            vm.sort.label + " ▾", color = p.muted, fontSize = TextSizes.caption,
+            modifier = Modifier.clip(RoundedCornerShape(Corners.s)).clickable { open = true }.padding(horizontal = 6.dp, vertical = 6.dp),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             SongSort.entries.forEach { s ->
@@ -1020,15 +1021,15 @@ private fun SongSheet(vm: MainViewModel, song: SavedSong, onClose: () -> Unit) {
     ) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.panel2)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(Corners.m)).background(p.panel2)) {
                     if (song.thumbnail != null) AsyncImage(song.thumbnail, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(song.title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOf(song.artist, song.key.replace("#", "♯"), "%.0f BPM".format(song.bpm)).filter { it.isNotBlank() }.joinToString(" · "),
-                        color = p.muted, fontSize = 13.sp, maxLines = 1,
+                        color = p.muted, fontSize = TextSizes.small, maxLines = 1,
                     )
                 }
             }
@@ -1073,15 +1074,15 @@ private fun SongSheet(vm: MainViewModel, song: SavedSong, onClose: () -> Unit) {
 private fun SheetAction(icon: AppIconName, label: String, on: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
+        Modifier.width(76.dp).clip(RoundedCornerShape(Corners.m)).clickable(onClick = onClick).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(if (on) p.accentSoft else p.panel2),
+            Modifier.size(54.dp).clip(RoundedCornerShape(Corners.l)).background(if (on) p.accentSoft else p.panel2),
             contentAlignment = Alignment.Center,
         ) { AppIcon(icon, if (on) p.accent else p.text, 22.dp, filled = on) }
         Spacer(Modifier.height(6.dp))
-        Text(label, color = p.muted, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1)
+        Text(label, color = p.muted, fontSize = TextSizes.caption, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
@@ -1096,11 +1097,11 @@ private fun SheetItem(icon: AppIconName, text: String, color: Color = LocalPalet
         ) {
             AppIcon(icon, color, 20.dp)
             Spacer(Modifier.width(14.dp))
-            Text(text, color = color, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
+            Text(text, color = color, fontSize = TextSizes.body, modifier = Modifier.weight(1f, fill = false))
             if (note != null) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    note, color = p.muted, fontSize = 11.sp, maxLines = 1,
+                    note, color = p.muted, fontSize = TextSizes.caption, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.panel2).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
@@ -1124,13 +1125,13 @@ private fun ListPickerDialog(lists: List<SongList>, onDismiss: () -> Unit, onPic
             Column {
                 lists.forEach { l ->
                     Text(
-                        l.name, color = p.text, fontSize = 16.sp,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(l.id) }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        l.name, color = p.text, fontSize = TextSizes.body,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.s)).clickable { onPick(l.id) }.padding(vertical = 12.dp, horizontal = 4.dp),
                     )
                 }
                 Text(
-                    "+ Νέα λίστα", color = p.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { creating = true }.padding(vertical = 12.dp, horizontal = 4.dp),
+                    "+ Νέα λίστα", color = p.accent, fontSize = TextSizes.body, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.s)).clickable { creating = true }.padding(vertical = 12.dp, horizontal = 4.dp),
                 )
             }
         },
@@ -1156,7 +1157,7 @@ fun NameDialog(
     )
 }
 
-private fun deleteColor(p: Palette): Color = if (p.dark) Color(0xFFF87171) else Color(0xFFB42318)
+private fun deleteColor(p: Palette): Color = p.danger
 
 fun formatTime(sec: Float): String {
     val s = sec.toInt().coerceAtLeast(0)
