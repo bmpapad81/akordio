@@ -1,7 +1,5 @@
 package io.github.bmpapad81.akordio.ui
 
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
@@ -133,18 +131,11 @@ fun PlayerScreen(
     onEnded: () -> Unit = {},
     /** The related song that plays after this one, as on YouTube. */
     upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext? = null,
+    showNext: Boolean = false,
     countdown: Int? = null,
     onNextNow: () -> Unit = {},
     onNextOther: () -> Unit = {},
     onCancelCountdown: () -> Unit = {},
-    /** The list this song plays from (the queue), or null. */
-    queue: PlayQueue? = null,
-    onPrev: (() -> Unit)? = null,
-    onNext: (() -> Unit)? = null,
-    nextMissing: Boolean = false,
-    related: List<io.github.bmpapad81.akordio.data.SongItem> = emptyList(),
-    onPickNext: (io.github.bmpapad81.akordio.data.SongItem) -> Unit = {},
-    onRetryNext: () -> Unit = {},
 ) {
     val ended by androidx.compose.runtime.rememberUpdatedState(onEnded)
     val p = LocalPalette.current
@@ -207,10 +198,6 @@ fun PlayerScreen(
     val curRow = if (cur >= 0) (cur + pad) / bb else 0
     val key = Music.transpose(song.key, transpose)
 
-    var barHeight by remember { mutableIntStateOf(0) }
-    var queueOpen by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -220,7 +207,7 @@ fun PlayerScreen(
             Box(Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl)).clickable(onClick = onBack).padding(6.dp), contentAlignment = Alignment.Center) { AppIcon(AppIconName.Back, p.text) }
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 19.sp)
+                Text(song.title, color = p.text, fontSize = TextSizes.body, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     "${song.artist} · ${Music.keyNameGreek(key)}" + if (capo > 0) " · capo $capo" else "",
                     color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -270,20 +257,6 @@ fun PlayerScreen(
 
         // official YouTube player (with its ads), a little smaller so the chords get more room;
         // a recording from the microphone has no video
-        queue?.let { q ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.s)).background(p.panel2)
-                    .clickable { queueOpen = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("▶  ", color = p.accent, fontSize = TextSizes.small)
-                Text(
-                    "Από: ${q.name} · ${q.pos + 1} από ${q.songs.size}", color = p.text, fontSize = TextSizes.small, modifier = Modifier.weight(1f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text("Ουρά ›", color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold)
-            }
-        }
         if (mic) {
             Text(
                 "🎙 Καταγραφή από το μικρόφωνο · ${formatTime(song.durationSec.toFloat())} · πάτα ένα μέτρο για διόρθωση",
@@ -327,6 +300,7 @@ fun PlayerScreen(
         )
         if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
+        if (showNext && !mic) NextLine(upNext, settings.autoNext, { on -> onSettings { it.copy(autoNext = on) } }, onNextNow, onNextOther)
 
         // view switch + position
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -489,71 +463,58 @@ fun PlayerScreen(
             }
         }
 
-        Spacer(Modifier.height(with(density) { barHeight.toDp() } + 8.dp))
-    }
-
-    // the bar at the bottom, always in sight: what plays now and next, time, and the buttons
-    Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .onSizeChanged { barHeight = it.height }
-            .clip(RoundedCornerShape(topStart = Corners.xl, topEnd = Corners.xl))
-            .background(p.panel)
-            .border(1.dp, p.line, RoundedCornerShape(topStart = Corners.xl, topEnd = Corners.xl))
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
-    ) {
-        if (!mic) NowNextRow(song, queue, upNext, settings.autoNext, nextMissing) { queueOpen = true }
-            // play / pause, jump back and forward, and a bar you can drag to any point
-            val total = max(1f, song.durationSec.toFloat())
-            if (mic) LaunchedEffect(now >= total) {
-                if (now >= total && isPlaying) { clock.sync(total); clock.playing = false; isPlaying = false }
+        // play / pause, jump back and forward, and a bar you can drag to any point
+        val total = max(1f, song.durationSec.toFloat())
+        if (mic) LaunchedEffect(now >= total) {
+            if (now >= total && isPlaying) { clock.sync(total); clock.playing = false; isPlaying = false }
+        }
+        var dragging by remember { mutableStateOf<Float?>(null) }
+        Column {
+            Slider(
+                value = (dragging ?: (now / total)).coerceIn(0f, 1f),
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    dragging?.let { f ->
+                        val t = f * total
+                        player?.seekTo(t)
+                        clock.sync(t)
+                    }
+                    dragging = null
+                },
+                colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.line),
+                modifier = Modifier.fillMaxWidth(),
+                thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent)) },
+                track = { st ->
+                    val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
+                    Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
+                        Box(Modifier.fillMaxWidth(f).height(4.dp).background(p.accent))
+                    }
+                },
+            )
+            Row {
+                Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = TextSizes.caption)
+                Spacer(Modifier.weight(1f))
+                Text(formatTime(total), color = p.muted, fontSize = TextSizes.caption)
             }
-            var dragging by remember { mutableStateOf<Float?>(null) }
-            Column {
-                Slider(
-                    value = (dragging ?: (now / total)).coerceIn(0f, 1f),
-                    onValueChange = { dragging = it },
-                    onValueChangeFinished = {
-                        dragging?.let { f ->
-                            val t = f * total
-                            player?.seekTo(t)
-                            clock.sync(t)
-                        }
-                        dragging = null
-                    },
-                    colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.line),
-                    modifier = Modifier.fillMaxWidth(),
-                    thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent)) },
-                    track = { st ->
-                        val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
-                            Box(Modifier.fillMaxWidth(f).height(4.dp).background(p.accent))
-                        }
-                    },
-                )
-                Row {
-                    Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = TextSizes.caption)
-                    Spacer(Modifier.weight(1f))
-                    Text(formatTime(total), color = p.muted, fontSize = TextSizes.caption)
-                }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(AppIconName.Replay10) {
+                val t = max(0f, now - 10f); player?.seekTo(t); clock.sync(t)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SkipButton(forward = false, enabled = onPrev != null) { onPrev?.invoke() }
-                RoundButton(AppIconName.Replay10) {
-                    val t = max(0f, now - 10f); player?.seekTo(t); clock.sync(t)
-                }
-                RoundButton(if (isPlaying) AppIconName.Pause else AppIconName.Play, big = true) {
-                    if (mic) {
-                        // a recording plays along at its own pace, without sound
-                        val at = if (now >= total) 0f else now
-                        clock.sync(at); clock.playing = !isPlaying; isPlaying = clock.playing
-                    } else if (isPlaying) player?.pause() else player?.play()
-                }
-                RoundButton(AppIconName.Forward10) {
-                    val t = minOf(total, now + 10f); player?.seekTo(t); clock.sync(t)
-                }
-                SkipButton(forward = true, enabled = onNext != null) { onNext?.invoke() }
+            Spacer(Modifier.width(24.dp))
+            RoundButton(if (isPlaying) AppIconName.Pause else AppIconName.Play, big = true) {
+                if (mic) {
+                    // a recording plays along at its own pace, without sound
+                    val at = if (now >= total) 0f else now
+                    clock.sync(at); clock.playing = !isPlaying; isPlaying = clock.playing
+                } else if (isPlaying) player?.pause() else player?.play()
             }
-    }
+            Spacer(Modifier.width(24.dp))
+            RoundButton(AppIconName.Forward10) {
+                val t = minOf(total, now + 10f); player?.seekTo(t); clock.sync(t)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 
     editBeat?.let { b ->
@@ -572,14 +533,6 @@ fun PlayerScreen(
     }
     if (quickOpen) {
         QuickSettingsSheet(settings, onSettings, onAll = { quickOpen = false; onOpenAllSettings() }, onDismiss = { quickOpen = false })
-    }
-    if (queueOpen) {
-        QueueSheet(
-            song, queue, upNext, settings.autoNext, nextMissing, related,
-            onAutoNext = { on -> onSettings { it.copy(autoNext = on) } },
-            onPick = { onPickNext(it) }, onRetry = onRetryNext, onOther = onNextOther,
-            onDismiss = { queueOpen = false },
-        )
     }
 }
 
@@ -879,242 +832,61 @@ private fun StepButton(sign: String, spoken: String, onClick: () -> Unit) {
     }
 }
 
-
-/** The list a song plays from: its name, its songs and where this one is. */
-data class PlayQueue(
-    val name: String,
-    val pos: Int,
-    val songs: List<SavedSong>,
-    val onJump: (Int) -> Unit,
-    val onShuffle: () -> Unit,
-)
-
-/** What "Μετά" says: the next song of the list, or of YouTube, or why there is none. */
-private fun nextText(queue: PlayQueue?, upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext?, auto: Boolean, missing: Boolean): String =
-    queue?.songs?.getOrNull(queue.pos + 1)?.let { "${queue.pos + 2}/${queue.songs.size} · ${it.title}" }
-        ?: when {
-            !auto -> if (queue != null) "τέλος της λίστας" else "κανένα"
-            upNext != null -> upNext.item.title
-            missing -> "δεν βρέθηκε σχετικό"
-            else -> "ψάχνω σχετικό…"
-        }
-
-/** Top of the bottom bar: "ΠΑΙΖΕΙ ΤΩΡΑ · 3/5", the title, "Μετά: …" and ☰ for the queue. */
+/**
+ * "Επόμενο: …" in one line under the video: the related song that plays next, ▶▶ to go now, the switch.
+ * Tapping the line shows its state and ↻ for another song.
+ */
 @Composable
-private fun NowNextRow(
-    song: SavedSong, queue: PlayQueue?, upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext?,
-    auto: Boolean, missing: Boolean, onOpen: () -> Unit,
+private fun NextLine(
+    next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, on: Boolean, onSwitch: (Boolean) -> Unit,
+    onNow: () -> Unit, onOther: () -> Unit,
 ) {
     val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(Corners.m)).background(p.panel2)
-            .clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(Corners.s)).background(p.line)) {
-            if (song.thumbnail != null) coil.compose.AsyncImage(
-                song.thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (queue != null) "ΠΑΙΖΕΙ ΤΩΡΑ · ${queue.pos + 1}/${queue.songs.size}" else "ΠΑΙΖΕΙ ΤΩΡΑ",
-                color = p.accent, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
-            )
-            Text(song.title, color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Μετά: ", color = p.muted, fontSize = TextSizes.caption)
-                val fromList = queue?.songs?.getOrNull(queue.pos + 1) != null
-                val ready = !fromList && upNext?.ready != null
-                Text(
-                    (if (ready) "✓ " else "") + nextText(queue, upNext, auto, missing),
-                    color = if (ready) p.good else if (!fromList && (missing || !auto)) p.muted else p.text,
-                    fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable(enabled = on && next != null) { open = !open }) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Επόμενο:", color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            val title = when {
+                !on -> "κλειστό"
+                next == null -> "ψάχνω σχετικό…"
+                else -> next.item.title
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        Text("☰", color = p.accent, fontSize = TextSizes.title, modifier = Modifier.semantics { contentDescription = "Ουρά" })
-    }
-}
-
-/** ⏮ / ⏭: a triangle and a bar, drawn, with the 48 dp touch area. */
-@Composable
-private fun SkipButton(forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    val tint = if (enabled) p.text else p.line
-    Box(
-        Modifier.size(48.dp).semantics { contentDescription = if (forward) "Επόμενο τραγούδι" else "Προηγούμενο τραγούδι" }
-            .clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
-            val w = size.width; val h = size.height
-            val bar = w * 0.14f
-            val path = androidx.compose.ui.graphics.Path().apply {
-                if (forward) { moveTo(0f, h * 0.1f); lineTo(w - bar - w * 0.06f, h / 2); lineTo(0f, h * 0.9f) }
-                else { moveTo(w, h * 0.1f); lineTo(bar + w * 0.06f, h / 2); lineTo(w, h * 0.9f) }
-                close()
+            Text(title, color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (on && next != null) {
+                when {
+                    next.ready != null -> Text("✓", color = p.good, fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
+                    next.fraction != null && !next.failed -> Text("${(next.fraction * 100).toInt()}%", color = p.muted, fontSize = TextSizes.caption)
+                }
+                Box(
+                    Modifier.minimumInteractiveComponentSize().semantics { contentDescription = "Παίξε το επόμενο τώρα" }.clip(CircleShape).clickable(onClick = onNow),
+                    contentAlignment = Alignment.Center,
+                ) { Text("▶▶", color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Bold) }
             }
-            drawPath(path, tint)
-            val x = if (forward) w - bar else 0f
-            drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(x, h * 0.1f),
-                size = androidx.compose.ui.geometry.Size(bar, h * 0.8f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bar / 3))
+            Box(Modifier.semantics { contentDescription = "Αυτόματα το επόμενο" }) { AppSwitch(on, onSwitch) }
         }
-    }
-}
-
-/** The queue: the songs of the list, what plays after it, and the related songs of YouTube. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun QueueSheet(
-    song: SavedSong, queue: PlayQueue?, upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext?,
-    auto: Boolean, missing: Boolean, related: List<io.github.bmpapad81.akordio.data.SongItem>,
-    onAutoNext: (Boolean) -> Unit, onPick: (io.github.bmpapad81.akordio.data.SongItem) -> Unit,
-    onRetry: () -> Unit, onOther: () -> Unit, onDismiss: () -> Unit,
-) {
-    val p = LocalPalette.current
-    var tab by remember { mutableIntStateOf(0) }
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss, containerColor = p.panel,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Ουρά", "Σχετικά YouTube").forEachIndexed { i, t ->
-                    Text(
-                        t, color = if (tab == i) p.onAccent else p.muted, fontSize = TextSizes.small,
-                        fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.xl))
-                            .background(if (tab == i) p.accent else p.panel2).clickable { tab = i }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
+        if (open && on && next != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val status = when {
+                    next.ready != null -> "✓ Έτοιμο · οι συγχορδίες περιμένουν"
+                    next.failed -> "Θα αναλυθεί όταν έρθει"
+                    next.fraction != null -> "Αναλύεται από τώρα… ${(next.fraction * 100).toInt()}%"
+                    else -> "Θα αναλυθεί όταν έρθει (ή με Wi-Fi)"
+                }
+                Text(status, color = if (next.ready != null) p.good else p.muted, fontSize = TextSizes.caption, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m)).border(1.dp, p.line, RoundedCornerShape(Corners.m))
+                        .clickable(onClick = onOther).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(AppIconName.Refresh, p.text, 16.dp, description = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Άλλο τραγούδι", color = p.text, fontSize = TextSizes.small)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            if (tab == 0) {
-                if (queue != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("ΠΑΙΖΕΙ ΑΠΟ: ${queue.name.uppercase()}", color = p.muted, fontSize = TextSizes.caption,
-                            fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.weight(1f))
-                        if (queue.pos + 2 < queue.songs.size) AppIcon(
-                            AppIconName.Shuffle, p.text, 20.dp, description = "Ανακάτεψε τα επόμενα",
-                            modifier = Modifier.minimumInteractiveComponentSize().clip(CircleShape).clickable(onClick = queue.onShuffle),
-                        )
-                    }
-                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        items(queue.songs.size) { i ->
-                            val s = queue.songs[i]
-                            val state = when { i < queue.pos -> 0; i == queue.pos -> 1; else -> 2 }
-                            QueueRow(
-                                if (state == 1) "▶" else "${i + 1}", s.title,
-                                when (state) { 0 -> "ακούστηκε"; 1 -> "παίζει τώρα"; else -> if (i == queue.pos + 1) "επόμενο" else s.key.pretty() },
-                                s.thumbnail, state,
-                            ) { if (state != 1) { queue.onJump(i); onDismiss() } }
-                        }
-                    }
-                } else {
-                    QueueRow("▶", song.title, "παίζει τώρα", song.thumbnail, 1) {}
-                }
-                Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(p.line))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (queue != null) "Μετά τη λίστα: σχετικά από YouTube" else "Αυτόματα το επόμενο από YouTube",
-                            color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold,
-                        )
-                        val tail = queue?.songs?.lastOrNull()?.title
-                        Text(
-                            when {
-                                !auto -> if (queue != null) "Κλειστό: η λίστα σταματά στο τέλος" else "Κλειστό: στο τέλος το τραγούδι σταματά"
-                                queue != null && queue.pos + 1 < queue.songs.size -> "Όταν τελειώσει το «$tail»"
-                                upNext != null -> nextStatus(upNext)
-                                missing -> "Δεν βρέθηκε σχετικό τραγούδι"
-                                else -> "Ψάχνω σχετικό…"
-                            },
-                            color = if (upNext?.ready != null && auto) p.good else p.muted, fontSize = TextSizes.caption,
-                        )
-                    }
-                    AppSwitch(auto, onAutoNext)
-                }
-                if (auto && (queue == null || queue.pos + 1 >= queue.songs.size)) {
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (upNext != null) SmallAction("↻ Άλλο σχετικό", onOther)
-                        if (missing || upNext == null) SmallAction("↻ Ξαναψάξε", onRetry)
-                        if (related.isNotEmpty()) SmallAction("Διάλεξε…") { tab = 1 }
-                    }
-                }
-            } else {
-                if (related.isEmpty()) {
-                    Text(
-                        if (missing) "Δεν βρέθηκαν σχετικά τραγούδια." else "Ψάχνω σχετικά τραγούδια…",
-                        color = p.muted, fontSize = TextSizes.small, modifier = Modifier.padding(vertical = 12.dp),
-                    )
-                    if (missing) SmallAction("↻ Ξαναψάξε", onRetry)
-                } else {
-                    Text("Πάτα ένα για να παίξει μετά", color = p.muted, fontSize = TextSizes.caption)
-                    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(related.size) { i ->
-                            val it = related[i]
-                            val chosen = upNext?.item?.videoId == it.videoId
-                            QueueRow(
-                                if (chosen) "✓" else "${i + 1}", it.title,
-                                (if (chosen) "επόμενο · " else "") + formatTime(it.durationSec.toFloat()) +
-                                    if (it.durationSec > 600) " · μεγάλο" else "",
-                                it.thumbnail, if (chosen) 1 else 2,
-                            ) { onPick(it); onAutoNext(true); tab = 0 }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun nextStatus(n: io.github.bmpapad81.akordio.MainViewModel.UpNext): String = when {
-    n.ready != null -> "✓ «${n.item.title}» έτοιμο"
-    n.failed -> "«${n.item.title}» · θα αναλυθεί όταν έρθει"
-    n.fraction != null -> "«${n.item.title}» · αναλύεται ${(n.fraction * 100).toInt()}%"
-    else -> "«${n.item.title}» · θα αναλυθεί όταν έρθει (ή με Wi-Fi)"
-}
-
-@Composable
-private fun SmallAction(text: String, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Text(
-        text, color = p.text, fontSize = TextSizes.small,
-        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m))
-            .border(1.dp, p.line, RoundedCornerShape(Corners.m)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
-}
-
-/** One song in the queue: number or ▶, picture, title and what it is (played, now, next). */
-@Composable
-private fun QueueRow(mark: String, title: String, sub: String, thumbnail: String?, state: Int, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
-            .background(if (state == 1) p.panel2 else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (state == 1) Box(Modifier.size(width = 3.dp, height = 30.dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
-        Text(mark, color = if (state == 1) p.accent else p.muted, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center, modifier = Modifier.width(26.dp))
-        Box(Modifier.size(width = 48.dp, height = 30.dp).clip(RoundedCornerShape(Corners.s)).background(p.line)) {
-            if (thumbnail != null) coil.compose.AsyncImage(
-                thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                alpha = if (state == 0) 0.5f else 1f,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = when (state) { 1 -> p.accent; 0 -> p.muted; else -> p.text }, fontSize = TextSizes.small,
-                fontWeight = if (state == 1) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = p.muted, fontSize = TextSizes.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

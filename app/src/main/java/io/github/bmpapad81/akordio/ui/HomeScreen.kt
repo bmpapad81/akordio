@@ -802,7 +802,7 @@ private fun ListPage(vm: MainViewModel, onLongPress: (SavedSong) -> Unit) {
                             s.thumbnail, s.title, s.artist, key = s.key, favorite = vm.isFavorite(s.videoId),
                             summary = vm.summary(s), hidden = filter != SongFilter.Hidden && vm.isHidden(s.videoId),
                             solid = moving || dragging,
-                            onClick = { vm.openInContext(s) },
+                            onClick = { vm.openSaved(s) },
                             onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongPress(s) },
                             action = if (filter == SongFilter.Hidden) ("Επαναφορά" to { vm.showInAll(s.videoId) }) else null,
                             handle = if (list == null) null else Modifier.pointerInput(s.videoId, list.id) {
