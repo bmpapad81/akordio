@@ -1,5 +1,9 @@
 package io.github.bmpapad81.akordio.ui
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
@@ -132,6 +136,11 @@ fun PlayerScreen(
     /** The related song that plays after this one, as on YouTube. */
     upNext: io.github.bmpapad81.akordio.MainViewModel.UpNext? = null,
     showNext: Boolean = false,
+    /** The list this song plays from, if any. */
+    queue: PlayQueue? = null,
+    /** No related song was found for "Επόμενο". */
+    nextMissing: Boolean = false,
+    onRetryNext: () -> Unit = {},
     countdown: Int? = null,
     onNextNow: () -> Unit = {},
     onNextOther: () -> Unit = {},
@@ -200,7 +209,7 @@ fun PlayerScreen(
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // top bar: back, title, favourite, quick settings, menu
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -296,11 +305,15 @@ fun PlayerScreen(
                 lifecycle.removeObserver(view)
                 view.release()
             },
-            modifier = Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m))
+            modifier = Modifier.fillMaxWidth(0.6f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m))
         )
         if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
-        if (showNext && !mic) NextLine(upNext, settings.autoNext, { on -> onSettings { it.copy(autoNext = on) } }, onNextNow, onNextOther)
+        if (showNext && !mic) NextCard(
+            queue, upNext, settings.autoNext, nextMissing,
+            onAuto = { on -> onSettings { it.copy(autoNext = on) } },
+            onNow = onNextNow, onOther = onNextOther, onRetry = onRetryNext,
+        )
 
         // view switch + position
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -469,7 +482,11 @@ fun PlayerScreen(
             if (now >= total && isPlaying) { clock.sync(total); clock.playing = false; isPlaying = false }
         }
         var dragging by remember { mutableStateOf<Float?>(null) }
-        Column {
+        // times on both sides of the bar, one line instead of two
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = TextSizes.caption,
+                textAlign = TextAlign.Start, modifier = Modifier.widthIn(min = 34.dp))
+            Spacer(Modifier.width(8.dp))
             Slider(
                 value = (dragging ?: (now / total)).coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
@@ -482,7 +499,7 @@ fun PlayerScreen(
                     dragging = null
                 },
                 colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = p.line),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
                 thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(p.accent)) },
                 track = { st ->
                     val f = ((st.value - st.valueRange.start) / (st.valueRange.endInclusive - st.valueRange.start)).coerceIn(0f, 1f)
@@ -491,11 +508,8 @@ fun PlayerScreen(
                     }
                 },
             )
-            Row {
-                Text(formatTime((dragging ?: (now / total)) * total), color = p.muted, fontSize = TextSizes.caption)
-                Spacer(Modifier.weight(1f))
-                Text(formatTime(total), color = p.muted, fontSize = TextSizes.caption)
-            }
+            Spacer(Modifier.width(8.dp))
+            Text(formatTime(total), color = p.muted, fontSize = TextSizes.caption, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 34.dp))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             RoundButton(AppIconName.Replay10) {
@@ -789,7 +803,7 @@ private fun ReanalyzeDialog(
 @Composable
 private fun NextCountdown(next: io.github.bmpapad81.akordio.MainViewModel.UpNext, seconds: Int, onNow: () -> Unit, onCancel: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m)).background(Color(0xD9000000)).padding(10.dp),
+        Modifier.fillMaxWidth(0.6f).aspectRatio(16f / 9f).clip(RoundedCornerShape(Corners.m)).background(Color(0xD9000000)).padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
@@ -832,61 +846,157 @@ private fun StepButton(sign: String, spoken: String, onClick: () -> Unit) {
     }
 }
 
+/** The list a song plays from: its name, its songs, where this one is, and a way to jump to another. */
+data class PlayQueue(val name: String, val pos: Int, val songs: List<SavedSong>, val onJump: (Int) -> Unit)
+
 /**
- * "Επόμενο: …" in one line under the video: the related song that plays next, ▶▶ to go now, the switch.
- * Tapping the line shows its state and ↻ for another song.
+ * Under the video: what plays next and from where.
+ * In a list: its numbers (this one filled, tap to go), "▶ YouTube" at the end when a related song follows the list,
+ * and the next song with its picture. Outside a list: the related song from YouTube, or that none was found.
  */
 @Composable
-private fun NextLine(
-    next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, on: Boolean, onSwitch: (Boolean) -> Unit,
-    onNow: () -> Unit, onOther: () -> Unit,
+private fun NextCard(
+    queue: PlayQueue?, next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, auto: Boolean, missing: Boolean,
+    onAuto: (Boolean) -> Unit, onNow: () -> Unit, onOther: () -> Unit, onRetry: () -> Unit,
 ) {
     val p = LocalPalette.current
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).clickable(enabled = on && next != null) { open = !open }) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Επόμενο:", color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(6.dp))
-            val title = when {
-                !on -> "κλειστό"
-                next == null -> "ψάχνω σχετικό…"
-                else -> next.item.title
-            }
-            Text(title, color = p.muted, fontSize = TextSizes.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (on && next != null) {
-                when {
-                    next.ready != null -> Text("✓", color = p.good, fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
-                    next.fraction != null && !next.failed -> Text("${(next.fraction * 100).toInt()}%", color = p.muted, fontSize = TextSizes.caption)
-                }
-                Box(
-                    Modifier.minimumInteractiveComponentSize().semantics { contentDescription = "Παίξε το επόμενο τώρα" }.clip(CircleShape).clickable(onClick = onNow),
-                    contentAlignment = Alignment.Center,
-                ) { Text("▶▶", color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Bold) }
-            }
-            Box(Modifier.semantics { contentDescription = "Αυτόματα το επόμενο" }) { AppSwitch(on, onSwitch) }
-        }
-        if (open && on && next != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val status = when {
-                    next.ready != null -> "✓ Έτοιμο · οι συγχορδίες περιμένουν"
-                    next.failed -> "Θα αναλυθεί όταν έρθει"
-                    next.fraction != null -> "Αναλύεται από τώρα… ${(next.fraction * 100).toInt()}%"
-                    else -> "Θα αναλυθεί όταν έρθει (ή με Wi-Fi)"
-                }
-                Text(status, color = if (next.ready != null) p.good else p.muted, fontSize = TextSizes.caption, modifier = Modifier.weight(1f))
+    val nextInList = queue?.songs?.getOrNull(queue.pos + 1)
+    val lastOfList = queue != null && nextInList == null
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.l)).background(p.panel)
+            .border(1.dp, p.line, RoundedCornerShape(Corners.l)).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (queue != null) {
+            val scroll = rememberScrollState()
+            val density = LocalDensity.current
+            // keep the song that plays in sight in a long list
+            LaunchedEffect(queue.pos) { with(density) { scroll.animateScrollTo(((queue.pos - 2).coerceAtLeast(0) * 36).dp.roundToPx()) } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    queue.name.uppercase(), color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 96.dp).semantics { contentDescription = "Λίστα ${queue.name}" },
+                )
+                Spacer(Modifier.width(8.dp))
                 Row(
-                    Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m)).border(1.dp, p.line, RoundedCornerShape(Corners.m))
-                        .clickable(onClick = onOther).padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    Modifier.weight(1f).horizontalScroll(scroll),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AppIcon(AppIconName.Refresh, p.text, 16.dp, description = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Άλλο τραγούδι", color = p.text, fontSize = TextSizes.small)
+                    for (i in queue.songs.indices) {
+                        val cur = i == queue.pos
+                        Box(
+                            Modifier.size(30.dp).semantics { contentDescription = "Τραγούδι ${i + 1} από ${queue.songs.size}" + if (cur) ", παίζει τώρα" else "" }
+                                .clip(CircleShape)
+                                .then(
+                                    when {
+                                        cur -> Modifier.background(p.accent)
+                                        i < queue.pos -> Modifier.background(p.panel2)
+                                        else -> Modifier.border(1.5.dp, p.line, CircleShape)
+                                    }
+                                )
+                                .clickable(enabled = !cur) { queue.onJump(i) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${i + 1}", fontSize = TextSizes.small,
+                                color = when { cur -> p.onAccent; i < queue.pos -> p.muted; else -> p.text },
+                                fontWeight = if (cur) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                    if (auto) {
+                        Row(
+                            Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+                                .dashedBorder(p.accent, 15.dp).padding(horizontal = 10.dp)
+                                .semantics { contentDescription = "Μετά τη λίστα: σχετικό από YouTube" },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { Text("▶ YouTube", color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
+        }
+        // the next song itself
+        when {
+            nextInList != null -> NextSongRow(
+                nextInList.thumbnail, nextInList.title, "Μετά · #${queue!!.pos + 2} της λίστας", p.accent,
+                onClick = { queue.onJump(queue.pos + 1) },
+            )
+            !auto -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (lastOfList) "Μετά: τέλος · η λίστα σταματά εδώ" else "Μετά: τίποτα · το αυτόματο επόμενο είναι κλειστό",
+                    color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f),
+                )
+                CardButton("Άνοιξε") { onAuto(true) }
+            }
+            next != null -> NextSongRow(
+                next.item.thumbnail, next.item.title,
+                "Μετά · από YouTube · " + when {
+                    next.ready != null -> "✓ έτοιμο"
+                    next.failed -> "θα αναλυθεί όταν έρθει"
+                    next.fraction != null -> "αναλύεται ${(next.fraction * 100).toInt()}%"
+                    else -> "θα αναλυθεί όταν έρθει"
+                },
+                if (next.ready != null) p.good else p.accent, onClick = onNow,
+            ) { CardButton("↻ Άλλο", onOther) }
+            missing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Μετά: δεν βρέθηκε σχετικό στο YouTube", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
+                CardButton("↻ Ξαναψάξε", onRetry)
+            }
+            else -> Text("Μετά: ψάχνω σχετικό στο YouTube…", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.padding(vertical = 6.dp))
         }
     }
+}
+
+/** The next song: picture, title (2 lines, so "#3" is not cut away) and its state; tap to play it now. */
+@Composable
+private fun NextSongRow(
+    thumbnail: String?, title: String, status: String, statusColor: Color,
+    onClick: () -> Unit, end: @Composable () -> Unit = {},
+) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
+            .semantics { contentDescription = "Επόμενο: $title. Πάτα για να παίξει τώρα" }
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(width = 52.dp, height = 30.dp).clip(RoundedCornerShape(Corners.s)).background(p.line)) {
+            if (thumbnail != null) coil.compose.AsyncImage(
+                thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(status, color = statusColor, fontSize = TextSizes.caption, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            // the middle gives way, so "… Medley #3 …" keeps its number
+            Text(title, color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis)
+        }
+        Spacer(Modifier.width(6.dp))
+        end()
+    }
+}
+
+@Composable
+private fun CardButton(text: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(Corners.m)).border(1.dp, p.line, RoundedCornerShape(Corners.m))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = p.text, fontSize = TextSizes.small) }
+}
+
+/** A dashed outline: "▶ YouTube" is what comes after the list, not yet its turn. */
+private fun Modifier.dashedBorder(color: Color, radius: androidx.compose.ui.unit.Dp) = drawBehind {
+    val w = 1.5.dp.toPx()
+    drawRoundRect(
+        color, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2),
+        size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(
+            w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+        ),
+    )
 }
