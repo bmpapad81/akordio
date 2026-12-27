@@ -11,6 +11,7 @@ import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import io.github.bmpapad81.akordio.music.Instrument
 import io.github.bmpapad81.akordio.music.Music
+import io.github.bmpapad81.akordio.music.pretty
 import java.io.File
 
 /** What goes on the sheet; chosen in the preview. */
@@ -121,11 +122,11 @@ object ChordSheetPdf {
         var cx = M
         val chipH = 15f * f
         for (t in chips) {
-            val tw = chipP.measureText(t) + 12f
+            val tw = SymbolText.width(t, chipP) + 12f
             val x0 = cx; val y0 = y
             ops.add { c ->
                 c.drawRoundRect(RectF(x0, y0, x0 + tw, y0 + chipH), 4f, 4f, chipBg)
-                c.drawText(t, x0 + 6f, y0 + chipH * 0.72f, chipP)
+                SymbolText.draw(c, t, x0 + 6f, y0 + chipH * 0.72f, chipP)
             }
             cx += tw + 6f
         }
@@ -184,11 +185,12 @@ object ChordSheetPdf {
                             ops.add { it.drawText(t, M, yy, greyP) }
                             x += greyP.measureText(t) + 6f
                         }
-                        for (ch in row.chords) {
-                            val tw = chordP.measureText(ch)
+                        for (name in row.chords) {
+                            val ch = name.pretty()
+                            val tw = SymbolText.width(ch, chordP)
                             if (x + tw > w - M) { x = M + 16f; y += 14f * f; need(14f * f) }
                             val xx = x; val yy = y
-                            ops.add { it.drawText(ch, xx, yy, chordP) }
+                            ops.add { SymbolText.draw(it, ch, xx, yy, chordP) }
                             x += tw + 12f
                         }
                         y += 6f * f
@@ -199,10 +201,11 @@ object ChordSheetPdf {
                             if (here.isNotEmpty()) {
                                 var minX = M
                                 val yy = y + 11f * f
-                                for ((at, ch) in here) {
+                                for ((at, name) in here) {
+                                    val ch = name.pretty()
                                     val x = maxOf(M + words.measureText(text, 0, at.coerceIn(0, text.length)), minX)
-                                    ops.add { it.drawText(ch, x, yy, chordP) }
-                                    minX = x + chordP.measureText(ch) + 5f
+                                    ops.add { SymbolText.draw(it, ch, x, yy, chordP) }
+                                    minX = x + SymbolText.width(ch, chordP) + 5f
                                 }
                                 y += 13f * f
                             }
@@ -272,7 +275,7 @@ object ChordSheetPdf {
                             c.drawRoundRect(RectF(x0, y0, x0 + beatW, y0 + boxH), 3f, 3f, fill)
                             if (starts) {
                                 c.drawLine(x0 + 1f, y0 + 1f, x0 + 1f, y0 + boxH - 1f, edge)
-                                c.drawText(ch!!, x0 + 3.5f, y0 + 10.5f * f, boxChord)
+                                SymbolText.draw(c, ch!!.pretty(), x0 + 3.5f, y0 + 10.5f * f, boxChord)
                             }
                         }
                     }
@@ -357,7 +360,7 @@ object ChordSheetPdf {
             c.drawCircle(cx, cy, r, ink)
             if (shape.fingers[s] > 0) c.drawText("${shape.fingers[s]}", cx, cy + 2.3f, white)
         }
-        c.drawText(chord, left + (n - 1) / 2f * sx, top + 4 * sy + 13f, label)
+        SymbolText.draw(c, chord.pretty(), left + (n - 1) / 2f * sx, top + 4 * sy + 13f, label)
     }
 
     /** One octave and a half of keys with the chord's notes coloured. */
@@ -385,6 +388,6 @@ object ChordSheetPdf {
             c.drawRect(RectF(bx, top, bx + kw * 0.64f, top + kh * 0.6f), if (on(pc, oct)) lit else black)
         }
         val label = Paint().apply { color = Color.rgb(0x17, 0x19, 0x1C); textSize = 10f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER; isAntiAlias = true }
-        c.drawText(chord, x + 5 * kw, top + kh + 14f, label)
+        SymbolText.draw(c, chord.pretty(), x + 5 * kw, top + kh + 14f, label)
     }
 }
