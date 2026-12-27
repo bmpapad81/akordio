@@ -484,43 +484,86 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- playing a list in order ----------
 
-    /** Songs of the list being played, and where we are in it. */
-    private var queue: List<String> = emptyList()
-    private var queuePos = 0
+    /** Songs of the list being played (the queue), and where we are in it. */
+    var queue by mutableStateOf<List<String>>(emptyList())
+        private set
+    var queuePos by mutableStateOf(0)
+        private set
+    /** Name of the list the queue came from: "Αγαπημένα" or the list's own name. */
+    var queueName by mutableStateOf<String?>(null)
+        private set
 
-    /** Opens the first song of a list; the next one opens when a video ends. */
-    fun playList(listId: String, shuffle: Boolean = false) {
-        playIds(library.lists.firstOrNull { it.id == listId }?.videoIds ?: return, shuffle)
+    /** Opens a list from its first song (or from [start]); the next one opens when a video ends. */
+    fun playList(listId: String, shuffle: Boolean = false, start: String? = null) {
+        val list = library.lists.firstOrNull { it.id == listId } ?: return
+        playIds(list.videoIds, shuffle, list.name, start)
     }
 
-    fun playFavorites(shuffle: Boolean = false) = playIds(library.favorites, shuffle)
+    fun playFavorites(shuffle: Boolean = false, start: String? = null) = playIds(library.favorites, shuffle, "Αγαπημένα", start)
 
-    private fun playIds(all: List<String>, shuffle: Boolean) {
+    private fun playIds(all: List<String>, shuffle: Boolean, name: String, start: String? = null) {
         val ids = all.filter { song(it) != null }
         if (ids.isEmpty()) return
         queue = if (shuffle) ids.shuffled() else ids
-        queuePos = 0
-        song(queue[0])?.let { openSaved(it, keepQueue = true) }
+        queueName = name
+        queuePos = start?.let { queue.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+        song(queue[queuePos])?.let { openSaved(it, keepQueue = true) }
+        // "Παίξε" on a list starts at once; a song tapped in the list waits for ▶
+        autoPlay = start == null
+    }
+
+    /** A song tapped inside Αγαπημένα or a list: it plays as part of that list. */
+    fun openInContext(song: SavedSong) {
+        when (val f = filter) {
+            SongFilter.Favorites -> playFavorites(start = song.videoId)
+            is SongFilter.InList -> playList(f.listId, start = song.videoId)
+            else -> openSaved(song)
+        }
     }
 
     /** True while the songs of a list play one after the other. */
     val playingList: Boolean get() = queue.isNotEmpty()
 
-    /** The video of the song screen ended: on to the next song of the list, if one is playing. */
+    val hasPrev: Boolean get() = queue.isNotEmpty() && queuePos > 0
+    val hasNextInQueue: Boolean get() = queue.isNotEmpty() && queuePos + 1 < queue.size
+
+    /** The song after this one in the queue, if any. */
+    val queueNext: SavedSong? get() = if (hasNextInQueue) song(queue[queuePos + 1]) else null
+
+    fun songAt(i: Int): SavedSong? = queue.getOrNull(i)?.let { song(it) }
+
+    /** ⏮ / ⏭ and a tap in the queue: that song of the list opens and plays. */
+    fun jumpTo(i: Int) {
+        if (i !in queue.indices) return
+        countJob?.cancel(); countdown = null
+        queuePos = i
+        song(queue[i])?.let { openSaved(it, keepQueue = true); autoPlay = true }
+    }
+
+    fun prevSong() { if (hasPrev) jumpTo(queuePos - 1) }
+
+    /** ⏭: the next song of the list, or the related one from YouTube when there is no list left. */
+    fun nextSong() {
+        if (hasNextInQueue) jumpTo(queuePos + 1) else if (upNext != null) playNext()
+    }
+
+    /** ⇄ in the queue: the songs still to come in a new order. */
+    fun shuffleRest() {
+        if (queuePos + 2 > queue.size) return
+        queue = queue.take(queuePos + 1) + queue.drop(queuePos + 1).shuffled()
+        song(queue[queuePos])?.let { nextFor = null; prepareNext(it) }
+    }
+
+    /** The video of the song screen ended: on to the next song of the list, else the related one. */
     fun songEnded() {
-        if (queue.isEmpty()) {
-            if (settings.autoNext && upNext != null && countdown == null) {
-                countJob = viewModelScope.launch {
-                    for (i in 5 downTo 1) { countdown = i; kotlinx.coroutines.delay(1000) }
-                    countdown = null
-                    playNext()
-                }
+        if (hasNextInQueue) { jumpTo(queuePos + 1); return }
+        if (settings.autoNext && upNext != null && countdown == null) {
+            countJob = viewModelScope.launch {
+                for (i in 5 downTo 1) { countdown = i; kotlinx.coroutines.delay(1000) }
+                countdown = null
+                playNext()
             }
-            return
         }
-        if (queuePos + 1 >= queue.size) return
-        queuePos++
-        song(queue[queuePos])?.let { openSaved(it, keepQueue = true) }
     }
 
     fun search() {
@@ -558,7 +601,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSaved(song: SavedSong, keepQueue: Boolean = false) {
-        if (!keepQueue) queue = emptyList()
+        if (!keepQueue) { queue = emptyList(); queueName = null }
         unhide(song.videoId)
         if (library.opened.firstOrNull() != song.videoId) {
             updateLibrary { it.copy(opened = (listOf(song.videoId) + (it.opened - song.videoId)).take(20)) }
@@ -704,7 +747,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Leaves the song or analysis screen; an analysis goes on in the background. */
     fun back() {
-        if (screen is Screen.Player) { queue = emptyList(); clearNext() }
+        if (screen is Screen.Player) { queue = emptyList(); queueName = null; clearNext() }
         screen = if (screen is Screen.Player) returnTo else Screen.Home
         returnTo = Screen.Home
         refreshRecent()
@@ -764,6 +807,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var nextFor: String? = null
     private var candidates: List<SongItem> = emptyList()
+
+    /** The related songs were looked for and none fits (or the search failed). */
+    var nextMissing by mutableStateOf(false)
+        private set
+    /** The related songs from YouTube, for "Σχετικά YouTube" in the queue. */
+    var related by mutableStateOf<List<SongItem>>(emptyList())
+        private set
     private val skipped = HashSet<String>()
     /** Songs played since the app opened: never suggested again, so it does not go round in circles. */
     private val played = LinkedHashSet<String>()
@@ -780,6 +830,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         upNext = null
         nextFor = null
         candidates = emptyList()
+        related = emptyList()
+        nextMissing = false
         skipped.clear()
     }
 
@@ -788,12 +840,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         played += song.videoId
         if (nextFor == song.videoId) return
         clearNext()
-        if (!settings.autoNext || MicSongs.isMic(song) || queue.isNotEmpty()) return
+        if (!settings.autoNext || MicSongs.isMic(song) || hasNextInQueue) return
         nextFor = song.videoId
         nextJob = viewModelScope.launch {
             val all = withContext(Dispatchers.IO) { runCatching { YouTubeRepo.related(song.url) }.getOrDefault(emptyList()) }
             if (nextFor != song.videoId) return@launch
             candidates = all
+            related = all.filter { it.videoId != song.videoId && it.durationSec >= 60 }
             choose()
         }
     }
@@ -804,7 +857,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Takes the first suggestion not played or skipped and gets its chords ready. */
     private suspend fun choose() {
-        val item = candidates.firstOrNull(::suitable)
+        choose(candidates.firstOrNull(::suitable))
+    }
+
+    /** "↻ Ξαναψάξε": looks for the related songs again. */
+    fun retryNext() {
+        val cur = (screen as? Screen.Player)?.song ?: return
+        nextFor = null
+        prepareNext(cur)
+    }
+
+    /** A song chosen in "Σχετικά YouTube": it becomes the next one. */
+    fun pickNext(item: SongItem) {
+        nextJob?.cancel()
+        countJob?.cancel(); countdown = null
+        upNext?.let { if (it.item.videoId != item.videoId) skipped += it.item.videoId }
+        nextJob = viewModelScope.launch { choose(item) }
+    }
+
+    private suspend fun choose(item: SongItem?) {
+        nextMissing = item == null
         if (item == null) { upNext = null; return }
         upNext = UpNext(item)
         val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
@@ -852,7 +924,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         skipped += cur.item.videoId
         nextJob?.cancel()
         countJob?.cancel(); countdown = null
-        nextJob = viewModelScope.launch { choose() }
+        nextJob = viewModelScope.launch { choose(candidates.firstOrNull(::suitable)) }
     }
 
     /** "▶▶", or the end of the countdown: the next song opens and plays. */

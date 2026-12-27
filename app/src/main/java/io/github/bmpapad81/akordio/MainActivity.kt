@@ -127,14 +127,25 @@ class MainActivity : ComponentActivity() {
                                     onSettings = vm::updateSettings,
                                     onOpenAllSettings = { vm.settingsOverlay = true },
                                     keepScreenOn = vm.settings.keepScreenOn && !covered,
-                                    autoPlay = vm.playingList || vm.autoPlay,
+                                    autoPlay = vm.autoPlay,
                                     onEnded = vm::songEnded,
-                                    upNext = if (vm.playingList) null else vm.upNext,
-                                    showNext = !vm.playingList,
+                                    upNext = vm.upNext,
                                     countdown = vm.countdown,
                                     onNextNow = vm::playNext,
                                     onNextOther = vm::otherNext,
                                     onCancelCountdown = vm::cancelCountdown,
+                                    queue = vm.queueName?.takeIf { vm.playingList }?.let { name ->
+                                        io.github.bmpapad81.akordio.ui.PlayQueue(
+                                            name, vm.queuePos, vm.queue.indices.mapNotNull { vm.songAt(it) },
+                                            onJump = vm::jumpTo, onShuffle = vm::shuffleRest,
+                                        )
+                                    },
+                                    onPrev = if (vm.hasPrev) vm::prevSong else null,
+                                    onNext = if (vm.hasNextInQueue || vm.upNext != null) vm::nextSong else null,
+                                    nextMissing = vm.nextMissing,
+                                    related = vm.related,
+                                    onPickNext = vm::pickNext,
+                                    onRetryNext = vm::retryNext,
                                 )
                             }
                             if (vm.settingsOverlay) {
