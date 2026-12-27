@@ -141,6 +141,12 @@ fun PlayerScreen(
     /** No related song was found for "Επόμενο". */
     nextMissing: Boolean = false,
     onRetryNext: () -> Unit = {},
+    /** Every related song is over 10′. */
+    onlyLong: Boolean = false,
+    onPlayLong: () -> Unit = {},
+    /** The related songs from YouTube, to choose what plays after the list. */
+    related: List<io.github.bmpapad81.akordio.data.SongItem> = emptyList(),
+    onPickNext: (io.github.bmpapad81.akordio.data.SongItem) -> Unit = {},
     countdown: Int? = null,
     onNextNow: () -> Unit = {},
     onNextOther: () -> Unit = {},
@@ -310,9 +316,9 @@ fun PlayerScreen(
         if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
         if (showNext && !mic) NextCard(
-            queue, upNext, settings.autoNext, nextMissing,
+            queue, upNext, settings.autoNext, nextMissing, onlyLong, related,
             onAuto = { on -> onSettings { it.copy(autoNext = on) } },
-            onNow = onNextNow, onOther = onNextOther, onRetry = onRetryNext,
+            onNow = onNextNow, onOther = onNextOther, onRetry = onRetryNext, onPlayLong = onPlayLong, onPick = onPickNext,
         )
 
         // view switch + position
@@ -689,7 +695,7 @@ private fun Tool(title: String, modifier: Modifier, tall: Boolean = false, conte
     val p = LocalPalette.current
     Column(
         modifier
-            .height(if (tall) 64.dp else 52.dp)
+            .height(64.dp)
             .clip(RoundedCornerShape(Corners.m))
             .background(p.panel)
             .border(1.dp, p.line, RoundedCornerShape(Corners.m)),
@@ -857,9 +863,15 @@ data class PlayQueue(val name: String, val pos: Int, val songs: List<SavedSong>,
 @Composable
 private fun NextCard(
     queue: PlayQueue?, next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, auto: Boolean, missing: Boolean,
+    onlyLong: Boolean, related: List<io.github.bmpapad81.akordio.data.SongItem>,
     onAuto: (Boolean) -> Unit, onNow: () -> Unit, onOther: () -> Unit, onRetry: () -> Unit,
+    onPlayLong: () -> Unit, onPick: (io.github.bmpapad81.akordio.data.SongItem) -> Unit,
 ) {
     val p = LocalPalette.current
+    var afterOpen by remember { mutableStateOf(false) }
+    if (afterOpen && queue != null) AfterListSheet(
+        queue, next, auto, missing, onlyLong, related, onAuto, onPick, onRetry, onPlayLong,
+    ) { afterOpen = false }
     val nextInList = queue?.songs?.getOrNull(queue.pos + 1)
     val lastOfList = queue != null && nextInList == null
     Column(
@@ -905,13 +917,16 @@ private fun NextCard(
                             )
                         }
                     }
-                    if (auto) {
-                        Row(
-                            Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
-                                .dashedBorder(p.accent, 15.dp).padding(horizontal = 10.dp)
-                                .semantics { contentDescription = "Μετά τη λίστα: σχετικό από YouTube" },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) { Text("▶ YouTube", color = p.accent, fontSize = TextSizes.small, fontWeight = FontWeight.Bold) }
+                    // what comes after the list: tap to switch it on or off and to choose the song
+                    Row(
+                        Modifier.height(30.dp).clip(RoundedCornerShape(15.dp))
+                            .dashedBorder(if (auto) p.accent else p.line, 15.dp)
+                            .clickable { afterOpen = true }.padding(horizontal = 10.dp)
+                            .semantics { contentDescription = if (auto) "Μετά τη λίστα: σχετικό από YouTube. Πάτα για να διαλέξεις" else "Μετά τη λίστα: τίποτα. Πάτα για να το αλλάξεις" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (auto) "▶ YouTube ▾" else "YouTube: όχι ▾", color = if (auto) p.accent else p.muted,
+                            fontSize = TextSizes.small, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -933,17 +948,103 @@ private fun NextCard(
                 next.item.thumbnail, next.item.title,
                 "Μετά · από YouTube · " + when {
                     next.ready != null -> "✓ έτοιμο"
+                    queue != null && !lastOfList -> "στο τέλος της λίστας"
                     next.failed -> "θα αναλυθεί όταν έρθει"
                     next.fraction != null -> "αναλύεται ${(next.fraction * 100).toInt()}%"
                     else -> "θα αναλυθεί όταν έρθει"
                 },
                 if (next.ready != null) p.good else p.accent, onClick = onNow,
             ) { CardButton("↻ Άλλο", onOther) }
+            onlyLong -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Μετά: τα σχετικά είναι όλα πάνω από 10′", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
+                CardButton("Παίξε κι αυτά", onPlayLong)
+            }
             missing -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Μετά: δεν βρέθηκε σχετικό στο YouTube", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
                 CardButton("↻ Ξαναψάξε", onRetry)
             }
             else -> Text("Μετά: ψάχνω σχετικό στο YouTube…", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.padding(vertical = 6.dp))
+        }
+    }
+}
+
+/** "▶ YouTube" in a list: whether a related song plays after the list, and which one. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun AfterListSheet(
+    queue: PlayQueue, next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, auto: Boolean, missing: Boolean,
+    onlyLong: Boolean, related: List<io.github.bmpapad81.akordio.data.SongItem>,
+    onAuto: (Boolean) -> Unit, onPick: (io.github.bmpapad81.akordio.data.SongItem) -> Unit,
+    onRetry: () -> Unit, onPlayLong: () -> Unit, onDismiss: () -> Unit,
+) {
+    val p = LocalPalette.current
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = p.panel,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            Text("Μετά τη λίστα «${queue.name}»", color = p.text, fontSize = TextSizes.title, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Συνέχισε με σχετικό από YouTube", color = p.text, fontSize = TextSizes.body, modifier = Modifier.weight(1f))
+                AppSwitch(auto, onAuto)
+            }
+            if (!auto) {
+                Text("Κλειστό: η λίστα σταματά στο #${queue.songs.size}.", color = p.muted, fontSize = TextSizes.small)
+                return@Column
+            }
+            if (related.isEmpty()) {
+                Text(
+                    if (missing) "Δεν βρέθηκε σχετικό τραγούδι." else "Ψάχνω στα σχετικά των τραγουδιών της λίστας…",
+                    color = p.muted, fontSize = TextSizes.small, modifier = Modifier.padding(vertical = 8.dp),
+                )
+                if (missing) CardButton("↻ Ξαναψάξε", onRetry)
+                return@Column
+            }
+            Text(
+                "ΘΑ ΠΑΙΞΕΙ ΜΕΤΑ ΤΟ #${queue.songs.size} · ΔΙΑΛΕΞΕ", color = p.muted, fontSize = TextSizes.caption,
+                fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+            )
+            if (onlyLong) Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Όλα είναι πάνω από 10′.", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
+                CardButton("Παίξε κι αυτά", onPlayLong)
+            }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(related.size) { i ->
+                    val it = related[i]
+                    val sel = next?.item?.videoId == it.videoId
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m))
+                            .background(if (sel) p.panel2 else Color.Transparent)
+                            .clickable { onPick(it) }.padding(horizontal = 8.dp, vertical = 7.dp)
+                            .semantics { contentDescription = it.title + if (sel) ", επιλεγμένο" else "" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(18.dp).border(2.dp, if (sel) p.accent else p.line, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { if (sel) Box(Modifier.size(8.dp).clip(CircleShape).background(p.accent)) }
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.size(width = 52.dp, height = 30.dp).clip(RoundedCornerShape(Corners.s)).background(p.line)) {
+                            if (it.thumbnail != null) coil.compose.AsyncImage(
+                                it.thumbnail, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(it.title, color = p.text, fontSize = TextSizes.small, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val st = when {
+                                !sel -> formatTime(it.durationSec.toFloat()) + if (it.durationSec > 600) " · μεγάλο" else ""
+                                next?.ready != null -> "✓ έτοιμο"
+                                next?.fraction != null -> "αναλύεται ${(next.fraction * 100).toInt()}%"
+                                else -> "θα αναλυθεί όταν παίξει το #${queue.songs.size}"
+                            }
+                            Text(st, color = if (sel && next?.ready != null) p.good else p.muted, fontSize = TextSizes.caption, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Text("Από τα σχετικά των τραγουδιών της λίστας", color = p.muted, fontSize = TextSizes.caption, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

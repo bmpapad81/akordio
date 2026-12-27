@@ -31,6 +31,8 @@ import io.github.bmpapad81.akordio.data.YouTubeRepo
 import io.github.bmpapad81.akordio.music.ChordSummary
 import io.github.bmpapad81.akordio.music.KeyId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -811,6 +813,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The related songs were looked for and none fits (or the search failed). */
     var nextMissing by mutableStateOf(false)
         private set
+    /** Related songs were found, but all of them are longer than 10′ ("Παράλειψη μεγάλων"). */
+    var onlyLong by mutableStateOf(false)
+        private set
+    /** "Παίξε κι αυτά": long songs may come next, until the next search. */
+    private var allowLong = false
     /** The related songs from YouTube, for "Σχετικά YouTube" in the queue. */
     var related by mutableStateOf<List<SongItem>>(emptyList())
         private set
@@ -832,28 +839,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         candidates = emptyList()
         related = emptyList()
         nextMissing = false
+        onlyLong = false
+        allowLong = false
         skipped.clear()
     }
 
     /** Finds the next song for [song] and, if allowed, analyses it while [song] plays. */
     private fun prepareNext(song: SavedSong) {
         played += song.videoId
-        if (nextFor == song.videoId) return
+        // a list looks once, from its first song, for what plays after it
+        val key = if (playingList) "list:${queueName}:${queue.joinToString(",")}" else song.videoId
+        if (nextFor == key) {
+            // the last song of the list: the chosen one is analysed now
+            val n = upNext
+            if (playingList && !hasNextInQueue && n != null && n.ready == null && n.fraction == null && !n.failed) {
+                nextJob?.cancel()
+                nextJob = viewModelScope.launch { choose(n.item) }
+            }
+            return
+        }
         clearNext()
-        if (!settings.autoNext || MicSongs.isMic(song) || hasNextInQueue) return
-        nextFor = song.videoId
+        if (!settings.autoNext || MicSongs.isMic(song)) return
+        nextFor = key
+        val sources = if (playingList) queue.mapNotNull { song(it) }.takeLast(8).reversed() else listOf(song)
+        val own = queue.toSet() + song.videoId
         nextJob = viewModelScope.launch {
-            val all = withContext(Dispatchers.IO) { runCatching { YouTubeRepo.related(song.url) }.getOrDefault(emptyList()) }
-            if (nextFor != song.videoId) return@launch
+            // the related songs of every song of the list, taken in turn, so no one song fills the choice
+            val lists = withContext(Dispatchers.IO) {
+                sources.map { s -> async { runCatching { YouTubeRepo.related(s.url) }.getOrDefault(emptyList()) } }.awaitAll()
+            }
+            if (nextFor != key) return@launch
+            val mixed = ArrayList<SongItem>()
+            for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { mixed += it }
+            val all = mixed.distinctBy { it.videoId }.filter { it.videoId !in own }
             candidates = all
-            related = all.filter { it.videoId != song.videoId && it.durationSec >= 60 }
+            related = all.filter { it.durationSec >= 60 }
             choose()
         }
     }
 
+    /** "Παίξε κι αυτά": every related song was over 10′; one of them comes next all the same. */
+    fun playLongToo() {
+        allowLong = true
+        nextJob?.cancel()
+        nextJob = viewModelScope.launch { choose() }
+    }
+
     private fun suitable(it: SongItem): Boolean =
         it.videoId !in played && it.videoId !in skipped && it.durationSec >= 60 &&
-            (!settings.skipLong || it.durationSec <= 600)
+            (allowLong || !settings.skipLong || it.durationSec <= 600)
 
     /** Takes the first suggestion not played or skipped and gets its chords ready. */
     private suspend fun choose() {
@@ -877,10 +911,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun choose(item: SongItem?) {
         nextMissing = item == null
+        onlyLong = item == null && settings.skipLong && !allowLong && candidates.any {
+            it.videoId !in played && it.videoId !in skipped && it.durationSec > 600
+        }
         if (item == null) { upNext = null; return }
         upNext = UpNext(item)
         val saved = withContext(Dispatchers.IO) { store.get(item.videoId) }
         if (saved != null) { upNext = UpNext(item, ready = saved); return }
+        // in a list, the song after it is analysed only once its last song plays
+        if (hasNextInQueue) return
         if (!prefetchAllowed()) return
         // one analysis at a time: the one the user asked for goes first
         while (_analysis.value.item != null && _analysis.value.done == null && _analysis.value.error == null) kotlinx.coroutines.delay(3000)
