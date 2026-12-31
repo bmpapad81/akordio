@@ -140,9 +140,14 @@ fun PdfPreviewScreen(vm: MainViewModel, pv: PdfPreview) {
                 vm.setPreviewOptions { it.copy(lyrics = !it.lyrics, bars = if (it.lyrics) true else it.bars) }
             }
             PdfOption("Διαγράμματα", o.diagrams) { vm.setPreviewOptions { it.copy(diagrams = !it.diagrams) } }
-            PdfOption("Μπάρες", o.bars || !(o.lyrics && hasLyrics)) {
-                vm.setPreviewOptions { if (it.lyrics && hasLyrics) it.copy(bars = !it.bars) else it.copy(bars = true) }
-            }
+            val barsOn = o.bars || (!(o.lyrics && hasLyrics) && !o.tab && !o.staff)
+            PdfOption("Μπάρες", barsOn) { vm.setPreviewOptions { it.copy(bars = !barsOn) } }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Νότες", color = p.muted, fontSize = TextSizes.caption, modifier = Modifier.width(40.dp))
+            val o = pv.options
+            PdfOption("Ταμπλατούρα", o.tab) { vm.setPreviewOptions { it.copy(tab = !it.tab) } }
+            PdfOption("Πλήκτρα", o.staff) { vm.setPreviewOptions { it.copy(staff = !it.staff) } }
         }
         // the pages
         Box(

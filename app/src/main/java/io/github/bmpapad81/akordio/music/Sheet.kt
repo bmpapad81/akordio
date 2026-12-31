@@ -129,6 +129,21 @@ object Sheet {
         return best
     }
 
+    /** The notes of one chord for the piano: right hand and left hand. */
+    class PianoChord(val right: List<StaffNote>, val left: StaffNote?)
+
+    /** Piano notes for every chord of the sheet, keyed by its first beat; the right hand moves as little as it can. */
+    fun voice(bars: List<SheetBar>, sig: Int): Map<Int, PianoChord> {
+        val m = HashMap<Int, PianoChord>()
+        var prev: List<StaffNote>? = null
+        for (b in bars) for (c in b.chords) {
+            val r = rightHand(c.sounding, sig, prev)
+            if (r.isNotEmpty()) prev = r
+            m[c.beat] = PianoChord(r, leftHand(c.sounding, sig))
+        }
+        return m
+    }
+
     /** Left hand: the root, low, around the C below middle C. */
     fun leftHand(chord: String, sig: Int): StaffNote? {
         val (root, _) = Music.parse(chord) ?: return null

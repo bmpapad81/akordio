@@ -41,8 +41,6 @@ import io.github.bmpapad81.akordio.music.pretty
 
 private const val BARS_PER_ROW = 2
 
-/** The notes of one chord for the piano: right hand and left hand. */
-private class PianoChord(val right: List<StaffNote>, val left: StaffNote?)
 
 /**
  * The song as sheet music, made from its chords: guitar tablature (the chord shapes, a stroke
@@ -68,18 +66,7 @@ fun SheetView(
     val measurer = rememberTextMeasurer()
     val sig = remember(key) { Sheet.keySignature(key) }
     // the right hand moves as little as it can from chord to chord, through the whole song
-    val voiced = remember(bars, sig, piano) {
-        if (!piano) emptyMap() else {
-            val m = HashMap<Int, PianoChord>()
-            var prev: List<StaffNote>? = null
-            for (b in bars) for (c in b.chords) {
-                val r = Sheet.rightHand(c.sounding, sig, prev)
-                if (r.isNotEmpty()) prev = r
-                m[c.beat] = PianoChord(r, Sheet.leftHand(c.sounding, sig))
-            }
-            m
-        }
-    }
+    val voiced = remember(bars, sig, piano) { if (piano) Sheet.voice(bars, sig) else emptyMap() }
     val rows = remember(bars) { bars.chunked(BARS_PER_ROW) }
     val curRow = rows.indexOfFirst { row -> row.any { cur >= it.firstBeat && cur < it.firstBeat + barBeats } }
     val state = rememberLazyListState()
@@ -153,7 +140,7 @@ private fun DrawScope.label(m: TextMeasurer, text: String, x: Float, y: Float, c
 
 private fun DrawScope.drawPianoRow(
     geo: RowGeometry, row: List<SheetBar>, barBeats: Int, cur: Int,
-    voiced: Map<Int, PianoChord>, c: SheetColors, m: TextMeasurer,
+    voiced: Map<Int, Sheet.PianoChord>, c: SheetColors, m: TextMeasurer,
 ) {
     val sp = geo.space(this)
     val trebleTop = 18.dp.toPx() + sp * 2.5f

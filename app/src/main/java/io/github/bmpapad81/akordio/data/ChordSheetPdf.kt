@@ -26,6 +26,10 @@ data class PdfOptions(
     val leftHanded: Boolean = false,
     /** Chords with their colour (Am7, Gsus4…) where the analysis found it. */
     val detailed: Boolean = false,
+    /** Tablature of the chord shapes, a stroke on each beat. */
+    val tab: Boolean = false,
+    /** Piano on a grand staff: the chord in the right hand, its root in the left. */
+    val staff: Boolean = false,
 )
 
 /**
@@ -158,7 +162,7 @@ object ChordSheetPdf {
         // ---- body ----
         val maxW = w - 2 * M
         val showLyrics = lyrics != null && opt.lyrics
-        val showBars = opt.bars || !showLyrics
+        val showBars = opt.bars || (!showLyrics && !opt.tab && !opt.staff)
         if (showLyrics) {
             for (row in LyricsLayout.rows(chords, song.beats, lyrics)) {
                 when (row) {
@@ -283,6 +287,52 @@ object ChordSheetPdf {
                 beat += 4 * bb
                 barNo += 4
                 y += boxH + 4f
+            }
+        }
+        // ---- sheet music: tablature and piano, 4 bars a row ----
+        if (opt.tab || opt.staff) {
+            val n = song.beats.size.coerceAtMost(song.chords.size)
+            val bb = song.barBeats
+            val pad = (bb - song.downbeat % bb) % bb
+            val sheetBars = io.github.bmpapad81.akordio.music.Sheet.bars(n, pad, bb, { chords[it] }) {
+                Music.transpose(song.shown(it, opt.detailed), transpose)
+            }
+            val rows = sheetBars.chunked(SheetPdf.BARS_PER_ROW)
+            fun section(label: String) {
+                need(40f * f)
+                y += 12f * f
+                val tw = pillP.measureText(label) + 14f
+                val ph = 13f * f
+                val y0 = y
+                ops.add { c ->
+                    c.drawRoundRect(RectF(M, y0, M + tw, y0 + ph), ph / 2, ph / 2, pillStroke)
+                    c.drawText(label, M + 7f, y0 + ph * 0.73f, pillP)
+                }
+                y += ph + 6f
+            }
+            if (opt.tab) {
+                val inst = opt.instrument.takeIf { it != Instrument.Piano } ?: Instrument.Guitar
+                val strings = inst.tuning.size
+                section("ΤΑΜΠΛΑΤΟΥΡΑ · ${inst.label.uppercase()}" + if (capo > 0) " · CAPO $capo" else "")
+                val rh = SheetPdf.tabRowHeight(strings)
+                for (row in rows) {
+                    need(rh + 4f)
+                    val y0 = y
+                    ops.add { c -> SheetPdf.drawTabRow(c, M, y0, maxW, row, bb, strings) { ch -> Music.voicings(ch, inst, false).firstOrNull() } }
+                    y += rh + 4f
+                }
+            }
+            if (opt.staff) {
+                section("ΠΛΗΚΤΡΑ")
+                val sig = io.github.bmpapad81.akordio.music.Sheet.keySignature(key)
+                val voiced = io.github.bmpapad81.akordio.music.Sheet.voice(sheetBars, sig)
+                val rh = SheetPdf.pianoRowHeight()
+                rows.forEachIndexed { i, row ->
+                    need(rh + 4f)
+                    val y0 = y
+                    ops.add { c -> SheetPdf.drawPianoRow(c, M, y0, maxW, row, bb, sig, i == 0, voiced) }
+                    y += rh + 4f
+                }
             }
         }
         return pages
