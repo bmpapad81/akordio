@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                                     nextMissing = vm.nextMissing,
                                     onRetryNext = vm::retryNext,
                                     onlyLong = vm.onlyLong,
+                                    nextBlocked = vm.nextBlocked,
                                     onPlayLong = vm::playLongToo,
                                     related = vm.related,
                                     onPickNext = vm::pickNext,

@@ -111,8 +111,7 @@ object LyricsRepo {
     // ---------- YouTube subtitles ----------
 
     private fun fromYouTube(song: SavedSong): Lyrics? {
-        YouTubeRepo.init()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, song.url)
+        val info = YouTubeRepo.info(song.url)
         val subs = info.subtitles
         if (subs.isEmpty()) return null
         val chosen = subs.sortedWith(

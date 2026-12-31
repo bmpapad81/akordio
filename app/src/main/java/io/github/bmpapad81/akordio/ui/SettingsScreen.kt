@@ -260,7 +260,7 @@ private fun SettingsBody(vm: MainViewModel, group: Group, onBack: () -> Unit) {
         }
 
         if (group == Group.Song) Section("ΕΠΟΜΕΝΟ ΤΡΑΓΟΥΔΙ") {
-            Item("Αυτόματα το επόμενο", "Στο τέλος παίζει ένα σχετικό τραγούδι από το YouTube, όπως στο YouTube. Όχι όταν παίζεις λίστα.") {
+            Item("Αυτόματα το επόμενο", "Στο τέλος παίζει ένα σχετικό τραγούδι από το YouTube, όπως στο YouTube. Σε λίστα, μετά το τελευταίο της τραγούδι.") {
                 Toggle(s.autoNext) { vm.updateSettings { it.copy(autoNext = !it.autoNext) } }
             }
             Item("Ανάλυση από πριν", "Οι συγχορδίες του επόμενου βρίσκονται όσο παίζει το τωρινό. Αν δεν το ανοίξεις, σβήνεται.") {

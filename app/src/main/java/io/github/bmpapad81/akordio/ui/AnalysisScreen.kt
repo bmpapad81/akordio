@@ -63,13 +63,36 @@ fun AnalysisScreen(vm: MainViewModel, item: SongItem) {
         Step("Εύρεση ρυθμού", 1, st.step, st.fraction, st.bpm?.let { "%.0f BPM".format(it) })
         Step("Αναγνώριση συγχορδιών", 2, st.step, st.fraction, null)
         Step("Τονικότητα", 3, st.step, st.fraction, null)
+        st.retryIn?.let { secs ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel)
+                    .border(1.dp, p.warn, RoundedCornerShape(Corners.m)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Το YouTube σταμάτησε προσωρινά τις αιτήσεις", color = p.text,
+                    fontSize = TextSizes.body, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Ξαναδοκιμάζω μόνος μου σε ${secs / 60}:${"%02d".format(secs % 60)} · ή άλλαξε σε δεδομένα κινητού",
+                        color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Τώρα", color = p.onAccent, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m)).background(p.accent)
+                            .clickable { vm.retryAnalysisNow() }.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
         st.error?.let {
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.m)).background(p.panel).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Κάτι πήγε στραβά: $it", color = p.text, fontSize = TextSizes.body)
-                Text(
+                val blockedNet = it == io.github.bmpapad81.akordio.BLOCKED_TEXT
+                Text(if (blockedNet) it else "Κάτι πήγε στραβά: $it", color = p.text, fontSize = TextSizes.body)
+                if (!blockedNet) Text(
                     "Αν το YouTube άλλαξε κάτι, μπορεί να χρειάζεται νέα έκδοση της εφαρμογής.",
                     color = p.muted, fontSize = TextSizes.small
                 )

@@ -144,6 +144,8 @@ fun PlayerScreen(
     /** Every related song is over 10′. */
     onlyLong: Boolean = false,
     onPlayLong: () -> Unit = {},
+    /** YouTube blocked this network for a while. */
+    nextBlocked: Boolean = false,
     /** The related songs from YouTube, to choose what plays after the list. */
     related: List<io.github.bmpapad81.akordio.data.SongItem> = emptyList(),
     onPickNext: (io.github.bmpapad81.akordio.data.SongItem) -> Unit = {},
@@ -316,7 +318,7 @@ fun PlayerScreen(
         if (countdown != null && upNext != null) NextCountdown(upNext, countdown, onNextNow, onCancelCountdown)
         }
         if (showNext && !mic) NextCard(
-            queue, upNext, settings.autoNext, nextMissing, onlyLong, related,
+            queue, upNext, settings.autoNext, nextMissing, onlyLong, related, nextBlocked,
             onAuto = { on -> onSettings { it.copy(autoNext = on) } },
             onNow = onNextNow, onOther = onNextOther, onRetry = onRetryNext, onPlayLong = onPlayLong, onPick = onPickNext,
         )
@@ -863,7 +865,7 @@ data class PlayQueue(val name: String, val pos: Int, val songs: List<SavedSong>,
 @Composable
 private fun NextCard(
     queue: PlayQueue?, next: io.github.bmpapad81.akordio.MainViewModel.UpNext?, auto: Boolean, missing: Boolean,
-    onlyLong: Boolean, related: List<io.github.bmpapad81.akordio.data.SongItem>,
+    onlyLong: Boolean, related: List<io.github.bmpapad81.akordio.data.SongItem>, blocked: Boolean,
     onAuto: (Boolean) -> Unit, onNow: () -> Unit, onOther: () -> Unit, onRetry: () -> Unit,
     onPlayLong: () -> Unit, onPick: (io.github.bmpapad81.akordio.data.SongItem) -> Unit,
 ) {
@@ -955,6 +957,11 @@ private fun NextCard(
                 },
                 if (next.ready != null) p.good else p.accent, onClick = onNow,
             ) { CardButton("↻ Άλλο", onOther) }
+            blocked && missing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Μετά: το YouTube σταμάτησε προσωρινά τις αιτήσεις· ξαναδοκίμασε σε λίγα λεπτά",
+                    color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
+                CardButton("↻ Ξαναψάξε", onRetry)
+            }
             onlyLong -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Μετά: τα σχετικά είναι όλα πάνω από 10′", color = p.muted, fontSize = TextSizes.small, modifier = Modifier.weight(1f))
                 CardButton("Παίξε κι αυτά", onPlayLong)

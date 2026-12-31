@@ -31,8 +31,6 @@ import io.github.bmpapad81.akordio.data.YouTubeRepo
 import io.github.bmpapad81.akordio.music.ChordSummary
 import io.github.bmpapad81.akordio.music.KeyId
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +79,8 @@ sealed interface PdfState {
 /** The chord-sheet preview: what the sheet is made from and what is shown on it. */
 data class PdfPreview(val song: SavedSong, val transpose: Int, val capo: Int, val lyrics: Lyrics?, val options: PdfOptions)
 
+const val BLOCKED_TEXT = "Το YouTube σταμάτησε προσωρινά τις αιτήσεις από αυτό το δίκτυο. Δοκίμασε σε λίγα λεπτά ή με δεδομένα κινητού."
+
 data class AnalysisState(
     val title: String = "",
     val artist: String = "",
@@ -93,6 +93,8 @@ data class AnalysisState(
     val item: SongItem? = null,
     /** The finished song, until it is opened or the card is closed. */
     val done: SavedSong? = null,
+    /** YouTube blocked this network for a while: seconds until the next try, by itself. */
+    val retryIn: Int? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -724,13 +726,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (show) screen = Screen.Analyzing(item)
         _analysis.value = AnalysisState(title = item.title, artist = item.artist, item = item)
         AnalysisService.start(getApplication())
+        // one analysis at a time: the next song's, in the background, makes way
+        nextJob?.cancel()
+        upNext?.let { if (it.ready == null) upNext = UpNext(it.item) }
         job = AnalysisRunner.scope.launch {
             try {
-                val song = analyzeSong(
-                    item, method,
-                    onInfo = { t, a -> _analysis.value = _analysis.value.copy(title = t, artist = a) },
-                    report = { st, f -> _analysis.value = _analysis.value.copy(step = st, fraction = f) },
-                ).let { fresh -> if (keepFrom != null) carryEdits(keepFrom, fresh) else fresh }
+                // YouTube may block this network for a while: try again by itself, after 40″, 2′ and 5′
+                val waits = listOf(40, 120, 300)
+                var attempt = 0
+                var fresh: SavedSong
+                while (true) {
+                    try {
+                        fresh = analyzeSong(
+                            item, method,
+                            onInfo = { t, a -> _analysis.value = _analysis.value.copy(title = t, artist = a) },
+                            report = { st, f -> _analysis.value = _analysis.value.copy(step = st, fraction = f, retryIn = null) },
+                        )
+                        break
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (!YouTubeRepo.isBlock(e) || attempt >= waits.size) throw e
+                        var left = waits[attempt++]
+                        retryNow.tryReceive()
+                        while (left > 0) {
+                            _analysis.value = _analysis.value.copy(retryIn = left, step = 0, fraction = 0f)
+                            if (kotlinx.coroutines.withTimeoutOrNull(1000) { retryNow.receive() } != null) break
+                            left--
+                        }
+                        _analysis.value = _analysis.value.copy(retryIn = null)
+                    }
+                }
+                val song = fresh.let { if (keepFrom != null) carryEdits(keepFrom, it) else it }
                 withContext(Dispatchers.IO) { store.save(song) }
                 withContext(Dispatchers.Main) {
                     val live = AnalysisRunner.onDone
@@ -742,9 +769,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: OutOfMemoryError) {
                 _analysis.value = _analysis.value.copy(error = "Δεν χωράει στη μνήμη του κινητού. Κλείσε άλλες εφαρμογές και δοκίμασε ξανά.")
             } catch (e: Throwable) {
-                _analysis.value = _analysis.value.copy(error = e.message ?: e.javaClass.simpleName)
+                _analysis.value = _analysis.value.copy(
+                    retryIn = null,
+                    error = if (YouTubeRepo.isBlock(e)) BLOCKED_TEXT else e.message ?: e.javaClass.simpleName,
+                )
+            } finally {
+                // the next song's analysis, paused for this one, goes on
+                val me = coroutineContext[Job]
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { resumeNext(me) }
             }
         }
+    }
+
+    /** "Δοκίμασε τώρα" while the analysis waits for YouTube. */
+    private val retryNow = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    fun retryAnalysisNow() { retryNow.trySend(Unit) }
+
+    private fun resumeNext(finished: Job?) {
+        // a newer analysis of the user is still running: the next song waits for it
+        if (job !== finished && job?.isActive == true) return
+        val n = upNext ?: return
+        if (n.ready != null || n.fraction != null || nextJob?.isActive == true) return
+        nextJob = viewModelScope.launch { choose(n.item) }
     }
 
     /** Leaves the song or analysis screen; an analysis goes on in the background. */
@@ -813,6 +859,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The related songs were looked for and none fits (or the search failed). */
     var nextMissing by mutableStateOf(false)
         private set
+    /** YouTube blocked this network for a while, so no related song could be looked for. */
+    var nextBlocked by mutableStateOf(false)
+        private set
     /** Related songs were found, but all of them are longer than 10′ ("Παράλειψη μεγάλων"). */
     var onlyLong by mutableStateOf(false)
         private set
@@ -840,6 +889,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         related = emptyList()
         nextMissing = false
         onlyLong = false
+        nextBlocked = false
         allowLong = false
         skipped.clear()
     }
@@ -861,13 +911,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         clearNext()
         if (!settings.autoNext || MicSongs.isMic(song)) return
         nextFor = key
-        val sources = if (playingList) queue.mapNotNull { song(it) }.takeLast(8).reversed() else listOf(song)
+        val sources = if (playingList) queue.mapNotNull { song(it) }.takeLast(4).reversed() else listOf(song)
         val own = queue.toSet() + song.videoId
         nextJob = viewModelScope.launch {
             // the related songs of every song of the list, taken in turn, so no one song fills the choice
+            // one at a time, so YouTube does not see a burst of requests
+            var blockedNow = false
             val lists = withContext(Dispatchers.IO) {
-                sources.map { s -> async { runCatching { YouTubeRepo.related(s.url) }.getOrDefault(emptyList()) } }.awaitAll()
+                sources.map { s ->
+                    if (blockedNow) emptyList() else runCatching { YouTubeRepo.related(s.url) }
+                        .onFailure { if (YouTubeRepo.isBlock(it)) blockedNow = true }.getOrDefault(emptyList())
+                }
             }
+            nextBlocked = blockedNow && lists.all { it.isEmpty() }
             if (nextFor != key) return@launch
             val mixed = ArrayList<SongItem>()
             for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { mixed += it }
@@ -897,6 +953,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** "↻ Ξαναψάξε": looks for the related songs again. */
     fun retryNext() {
         val cur = (screen as? Screen.Player)?.song ?: return
+        // asked by hand: one more try, even during the pause after a block
+        YouTubeRepo.forgetBlock()
         nextFor = null
         prepareNext(cur)
     }
@@ -921,6 +979,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // in a list, the song after it is analysed only once its last song plays
         if (hasNextInQueue) return
         if (!prefetchAllowed()) return
+        // after a block YouTube is left alone: the song is analysed when it plays
+        if (YouTubeRepo.blocked) return
         // one analysis at a time: the one the user asked for goes first
         while (_analysis.value.item != null && _analysis.value.done == null && _analysis.value.error == null) kotlinx.coroutines.delay(3000)
         upNext = UpNext(item, fraction = 0f)

@@ -28,6 +28,10 @@ data class SongItem(
 
 class SongAudio(val item: SongItem, val audioUrl: String)
 
+/** YouTube stopped answering requests from this network for a while (too many in a short time). */
+class YouTubeBlocked(cause: Throwable? = null) :
+    IOException("Το YouTube σταμάτησε προσωρινά τις αιτήσεις από αυτό το δίκτυο", cause)
+
 /** Search and audio reading through NewPipeExtractor (no YouTube API key, no account). */
 object YouTubeRepo {
     private val client = OkHttpClient.Builder()
@@ -44,6 +48,65 @@ object YouTubeRepo {
     }
 
     private val yt get() = ServiceList.YouTube
+
+    /** Until when YouTube is left alone after it blocked us: nothing optional is asked meanwhile. */
+    @Volatile var blockedUntil = 0L
+        private set
+    val blocked: Boolean get() = System.currentTimeMillis() < blockedUntil
+    fun forgetBlock() { blockedUntil = 0L }
+
+    /**
+     * The page of a video, read once: the analysis, the lyrics and "up next" share it,
+     * so a song costs YouTube one request instead of three. Kept for 20 minutes.
+     */
+    private val infoCache = object : LinkedHashMap<String, Pair<Long, StreamInfo>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, StreamInfo>>?) = size > 12
+    }
+    /** The suggestions next to a video, kept for the session: they hardly change. */
+    private val relatedCache = object : LinkedHashMap<String, List<SongItem>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SongItem>>?) = size > 200
+    }
+
+    private fun key(url: String): String = runCatching { idOf(url) }.getOrDefault(url)
+
+    /** True when [e] is YouTube saying "too many requests from this network". */
+    fun isBlock(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            val m = (t.message ?: "") + " " + t.javaClass.simpleName
+            if (t is YouTubeBlocked || m.contains("temporarily blocked", true) || m.contains("ReCaptcha", true) ||
+                m.contains("confirm you", true) || m.contains("not a bot", true) || Regex("\\b429\\b").containsMatchIn(m)
+            ) return true
+            t = t.cause
+        }
+        return false
+    }
+
+    /** Reads the page of a video, or gives the copy read a little earlier. */
+    fun info(url: String): StreamInfo {
+        init()
+        val k = key(url)
+        synchronized(infoCache) {
+            infoCache[k]?.let { (at, info) -> if (System.currentTimeMillis() - at < 20 * 60_000L) return info }
+        }
+        val info = try {
+            StreamInfo.getInfo(yt, url)
+        } catch (e: Exception) {
+            if (isBlock(e)) {
+                blockedUntil = System.currentTimeMillis() + 15 * 60_000L
+                throw YouTubeBlocked(e)
+            }
+            throw e
+        }
+        blockedUntil = 0L
+        synchronized(infoCache) { infoCache[k] = System.currentTimeMillis() to info }
+        val rel = info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toSong() }
+        synchronized(relatedCache) { relatedCache[k] = rel }
+        return info
+    }
+
+    /** The suggestions already known for this video, without asking YouTube. */
+    fun knownRelated(url: String): List<SongItem>? = synchronized(relatedCache) { relatedCache[key(url)] }
 
     fun isLink(text: String): Boolean {
         val t = text.trim()
@@ -70,17 +133,18 @@ object YouTubeRepo {
 
     /** The videos YouTube suggests next to this one ("up next"), in its order. */
     fun related(url: String): List<SongItem> {
-        init()
-        val info = StreamInfo.getInfo(yt, url)
-        return info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toSong() }
+        knownRelated(url)?.let { return it }
+        // after a block, "up next" waits: it is not worth making the block longer
+        if (blocked) throw YouTubeBlocked()
+        info(url)
+        return knownRelated(url) ?: emptyList()
     }
 
     fun idOf(url: String): String = yt.streamLHFactory.fromUrl(url).id
 
     /** Finds the song and its best audio-only stream. */
     fun audioFor(url: String): SongAudio {
-        init()
-        val info = StreamInfo.getInfo(yt, url)
+        val info = info(url)
         val candidates = info.audioStreams.filter {
             it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP
         }
