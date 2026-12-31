@@ -30,6 +30,6 @@
 ## Άδεια
 
 GPL-3.0 — δες το αρχείο [LICENSE](LICENSE).
-Χρησιμοποιεί το [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0), το [android-youtube-player](https://github.com/PierfrancescoSoffritti/android-youtube-player) (Apache-2.0), το μοντέλο [ChordMini](https://github.com/ptnghia-j/ChordMini) BTC (MIT, μετατροπή σε ONNX χωρίς αλλαγή στα βάρη), το [Beat This!](https://github.com/CPJKU/beat_this) (MIT) και το [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT). Οι άδειές τους είναι στο [THIRD_PARTY_NOTICES.txt](app/src/main/assets/THIRD_PARTY_NOTICES.txt).
+Χρησιμοποιεί το [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0), το [android-youtube-player](https://github.com/PierfrancescoSoffritti/android-youtube-player) (Apache-2.0), το μοντέλο [ChordMini](https://github.com/ptnghia-j/ChordMini) BTC (MIT, μετατροπή σε ONNX χωρίς αλλαγή στα βάρη), το [Beat This!](https://github.com/CPJKU/beat_this) (MIT), τα σύμβολα της γραμματοσειράς [Bravura](https://github.com/steinbergmedia/bravura) (SIL OFL 1.1) και το [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT). Οι άδειές τους είναι στο [THIRD_PARTY_NOTICES.txt](app/src/main/assets/THIRD_PARTY_NOTICES.txt).
 
 © 2026 Babis-Marios Papadopoulos (bmousis) · bmpapad81@gmail.com

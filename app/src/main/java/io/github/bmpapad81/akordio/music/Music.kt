@@ -170,6 +170,12 @@ object Music {
         return IntArray(steps.size) { (root + steps[it]) % 12 }
     }
 
+    /** The chord's notes as semitones above its root (0, 4, 7…), or null for "N" or unknown names. */
+    fun intervals(chord: String): IntArray? {
+        val (_, q) = parse(chord) ?: return null
+        return INTERVALS[q] ?: if (triadOf(q) == "m") INTERVALS.getValue("m") else INTERVALS.getValue("")
+    }
+
     private val INTERVALS = mapOf(
         "" to intArrayOf(0, 4, 7), "m" to intArrayOf(0, 3, 7),
         "7" to intArrayOf(0, 4, 7, 10), "maj7" to intArrayOf(0, 4, 7, 11), "6" to intArrayOf(0, 4, 7, 9),

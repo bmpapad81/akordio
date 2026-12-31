@@ -162,7 +162,11 @@ fun PlayerScreen(
 
     var transpose by rememberSaveable(song.videoId) { mutableIntStateOf(0) }
     var capo by rememberSaveable(song.videoId) { mutableIntStateOf(0) }
-    var stripView by rememberSaveable { mutableStateOf(true) }
+    // 0 grid, 1 strip, 2 sheet music
+    var view by rememberSaveable { mutableIntStateOf(1) }
+    val stripView = view == 1
+    var sheetPiano by rememberSaveable { mutableStateOf(prefs.instrument == io.github.bmpapad81.akordio.music.Instrument.Piano) }
+    var sheetMenu by remember { mutableStateOf(false) }
     var rateIdx by rememberSaveable { mutableIntStateOf(2) }
     var loopA by remember { mutableStateOf<Float?>(null) }
     var loopB by remember { mutableStateOf<Float?>(null) }
@@ -214,6 +218,9 @@ fun PlayerScreen(
     val rows = (pad + n + bb - 1) / bb
     val curRow = if (cur >= 0) (cur + pad) / bb else 0
     val key = Music.transpose(song.key, transpose)
+    // the shape chosen with ‹ › for each chord, also used by the tablature
+    var voicing by remember(song.videoId) { mutableStateOf(mapOf<String, Int>()) }
+    val tabInstrument = prefs.instrument.takeIf { it != io.github.bmpapad81.akordio.music.Instrument.Piano } ?: io.github.bmpapad81.akordio.music.Instrument.Guitar
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -329,13 +336,29 @@ fun PlayerScreen(
                 Modifier.clip(RoundedCornerShape(Corners.m)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(Corners.m)).padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Segment("Πλέγμα", !stripView) { stripView = false }
-                Segment("Ταινία", stripView) { stripView = true }
+                Segment("Πλέγμα", view == 0) { view = 0 }
+                Segment("Ταινία", view == 1) { view = 1 }
+                Segment("Παρτιτούρα", view == 2) { view = 2 }
             }
             Spacer(Modifier.weight(1f))
-            val bar = if (cur >= 0) (cur + pad) / bb + 1 else 1
-            val meterLabel = when (bb) { 4 -> ""; 2, 3 -> " · $bb/4"; else -> " · $bb/8" }
-            Text("ΜΠΑΡΑ $bar/$rows$meterLabel" + if (mic) "" else " · ${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold)
+            if (view == 2) Box {
+                Text(
+                    (if (sheetPiano) "Πλήκτρα" else tabInstrument.short) + " ▾", color = p.text, fontSize = TextSizes.small, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(Corners.m)).border(1.dp, p.line, RoundedCornerShape(Corners.m))
+                        .clickable { sheetMenu = true }.padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+                DropdownMenu(expanded = sheetMenu, onDismissRequest = { sheetMenu = false }) {
+                    DropdownMenuItem(text = { Text(tabInstrument.label + " (ταμπλατούρα)") }, onClick = { sheetPiano = false; sheetMenu = false })
+                    DropdownMenuItem(text = { Text("Πλήκτρα (πεντάγραμμο)") }, onClick = { sheetPiano = true; sheetMenu = false })
+                }
+            } else {
+                val bar = if (cur >= 0) (cur + pad) / bb + 1 else 1
+                val meterLabel = when (bb) { 4 -> ""; 2, 3 -> " · $bb/4"; else -> " · $bb/8" }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("ΜΠΑΡΑ $bar/$rows$meterLabel", color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold)
+                    if (!mic) Text("${"%.0f".format(song.bpm)} BPM", color = p.muted, fontSize = TextSizes.caption, fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
         // big chord diagrams, as in Chordify: the chord playing now on the left, then the next ones.
@@ -344,9 +367,25 @@ fun PlayerScreen(
         val curChange = changes.indexOfLast { it.first <= max(cur, 0) }.coerceAtLeast(0)
         val diagState = rememberLazyListState()
         val k = prefs.scale
-        var voicing by remember(song.videoId) { mutableStateOf(mapOf<String, Int>()) }
-        LaunchedEffect(curChange, changes.size) { if (changes.isNotEmpty()) diagState.animateScrollToItem(curChange) }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        LaunchedEffect(curChange, changes.size) { if (changes.isNotEmpty() && view != 2) diagState.animateScrollToItem(curChange) }
+        if (view == 2) {
+            val sheetBars = remember(song.chords, song.detail, shift, transpose, detailed, pad, bb) {
+                io.github.bmpapad81.akordio.music.Sheet.bars(n, pad, bb, ::chordAt) { i ->
+                    if (i in 0 until n) Music.transpose(song.shown(i, detailed), transpose) else "N"
+                }
+            }
+            SheetView(
+                bars = sheetBars, piano = sheetPiano, key = key, barBeats = bb, cur = cur, beatCount = n,
+                strings = tabInstrument.tuning.size,
+                tabShape = { ch ->
+                    val shapes = Music.voicings(ch, tabInstrument, false)
+                    shapes.getOrNull((voicing[ch] ?: 0).coerceIn(0, max(0, shapes.size - 1)))
+                },
+                onSeek = { i -> val t = beats[i]; player?.seekTo(t); clock.sync(t) },
+                onEdit = { i -> editBeat = i },
+                modifier = Modifier.fillMaxWidth().height(SheetHeight),
+            )
+        } else BoxWithConstraints(Modifier.fillMaxWidth()) {
             val itemW = maxWidth * 0.47f
             LazyRow(
                 state = diagState,
@@ -376,7 +415,8 @@ fun PlayerScreen(
         }
 
         // beats (hold a box to correct its chord)
-        if (stripView) {
+        if (view == 2) Unit
+        else if (stripView) {
             // one row like Chordify: a thick line where each bar starts, the name only where the
             // chord changes, the beat playing now filled dark (soft grey on dark themes)
             BoxWithConstraints(Modifier.fillMaxWidth().height(72.dp)) {
@@ -592,7 +632,7 @@ private fun Segment(text: String, selected: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(Corners.s))
             .background(if (selected) p.panel2 else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
     )
 }
 
